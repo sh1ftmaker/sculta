@@ -99,6 +99,9 @@ fn run(o: &Opts) -> Result<u8, String> {
     match o.cmd.as_str() {
         "spec" => {
             print!("{}", sculta_mech::spec::SPEC);
+            for a in sculta_mech::ext::AREAS {
+                print!("{}", a.spec);
+            }
             Ok(0)
         }
         "check" => {

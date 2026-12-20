@@ -67,7 +67,37 @@ pub const NAMES: &[&str] = &[
     "dovetail_carriage",
 ];
 
-const PLACEMENT: &[&str] = &["at", "center", "rot", "rotate", "z0"];
+pub(crate) const PLACEMENT: &[&str] = &["at", "center", "rot", "rotate", "z0"];
+
+/// A group of functions kept in its own module: `names` are added to the registry, `call` is tried
+/// for any name not handled here (returning `None` when the name is not its own), and `spec` is
+/// appended to `sculta-mech spec`.
+pub struct Area {
+    pub names: &'static [&'static str],
+    pub spec: &'static str,
+    pub call: fn(&mut Scene, &str, &ExtArgs) -> Option<Result<ExtVal, String>>,
+}
+
+/// The function groups that live outside this file.
+pub const AREAS: &[&Area] = &[
+    &crate::linkages::AREA,
+    &crate::drives::AREA,
+    &crate::hardware::AREA,
+    &crate::printed::AREA,
+    &crate::loads::AREA,
+];
+
+/// This file's names plus every area's.
+pub fn all_names() -> &'static [&'static str] {
+    static ALL: OnceLock<Vec<&'static str>> = OnceLock::new();
+    ALL.get_or_init(|| {
+        let mut v: Vec<&'static str> = NAMES.to_vec();
+        for a in AREAS {
+            v.extend_from_slice(a.names);
+        }
+        v
+    })
+}
 
 pub struct MechExtension;
 
@@ -80,7 +110,7 @@ pub fn register() {
 
 impl Extension for MechExtension {
     fn names(&self) -> &[&'static str] {
-        NAMES
+        all_names()
     }
 
     fn call(&self, scene: &mut Scene, name: &str, args: &ExtArgs) -> Result<ExtVal, String> {
@@ -710,12 +740,15 @@ impl Extension for MechExtension {
                 scene.push_note(rep.summary(name, &an, &bn, unit));
                 Ok(ExtVal::Num(rep.min_distance))
             }
-            other => Err(format!("unknown mechanism function '{other}'")),
+            other => AREAS
+                .iter()
+                .find_map(|a| (a.call)(scene, other, args))
+                .unwrap_or_else(|| Err(format!("unknown mechanism function '{other}'"))),
         }
     }
 }
 
-fn allow(args: &ExtArgs, keys: &[&str], placement: bool) -> Result<(), String> {
+pub(crate) fn allow(args: &ExtArgs, keys: &[&str], placement: bool) -> Result<(), String> {
     for k in args.kw.keys() {
         if !keys.contains(&k.as_str()) && !(placement && PLACEMENT.contains(&k.as_str())) {
             let mut valid: Vec<&str> = keys.to_vec();
@@ -731,7 +764,7 @@ fn allow(args: &ExtArgs, keys: &[&str], placement: bool) -> Result<(), String> {
     Ok(())
 }
 
-fn num(args: &ExtArgs, idx: usize, keys: &[&str], def: Option<f64>) -> Result<f64, String> {
+pub(crate) fn num(args: &ExtArgs, idx: usize, keys: &[&str], def: Option<f64>) -> Result<f64, String> {
     match args.get(idx, keys) {
         Some(v) => v
             .as_num()
@@ -741,7 +774,7 @@ fn num(args: &ExtArgs, idx: usize, keys: &[&str], def: Option<f64>) -> Result<f6
     }
 }
 
-fn opt_num(args: &ExtArgs, keys: &[&str]) -> Result<Option<f64>, String> {
+pub(crate) fn opt_num(args: &ExtArgs, keys: &[&str]) -> Result<Option<f64>, String> {
     args.get(usize::MAX, keys)
         .map(|v| {
             v.as_num()
@@ -751,7 +784,7 @@ fn opt_num(args: &ExtArgs, keys: &[&str]) -> Result<Option<f64>, String> {
         .transpose()
 }
 
-fn count(args: &ExtArgs, idx: usize, keys: &[&str], def: Option<usize>) -> Result<usize, String> {
+pub(crate) fn count(args: &ExtArgs, idx: usize, keys: &[&str], def: Option<usize>) -> Result<usize, String> {
     match args.get(idx, keys) {
         Some(v) => {
             let x = v
@@ -769,7 +802,7 @@ fn count(args: &ExtArgs, idx: usize, keys: &[&str], def: Option<usize>) -> Resul
     }
 }
 
-fn flag(args: &ExtArgs, keys: &[&str], def: bool) -> Result<bool, String> {
+pub(crate) fn flag(args: &ExtArgs, keys: &[&str], def: bool) -> Result<bool, String> {
     match args.get(usize::MAX, keys) {
         Some(v) => v
             .as_bool()
@@ -778,7 +811,7 @@ fn flag(args: &ExtArgs, keys: &[&str], def: bool) -> Result<bool, String> {
     }
 }
 
-fn string(args: &ExtArgs, idx: usize, keys: &[&str]) -> Result<Option<String>, String> {
+pub(crate) fn string(args: &ExtArgs, idx: usize, keys: &[&str]) -> Result<Option<String>, String> {
     args.get(idx, keys)
         .map(|v| {
             v.as_str()
@@ -788,21 +821,21 @@ fn string(args: &ExtArgs, idx: usize, keys: &[&str]) -> Result<Option<String>, S
         .transpose()
 }
 
-fn vec3(val: &ExtVal) -> Result<Vec3, String> {
+pub(crate) fn vec3(val: &ExtVal) -> Result<Vec3, String> {
     match val.as_nums().as_deref() {
         Some([x, y, z]) => Ok(v(*x, *y, *z)),
         _ => Err("expected (x, y, z)".into()),
     }
 }
 
-fn pair(val: &ExtVal) -> Result<(f64, f64), String> {
+pub(crate) fn pair(val: &ExtVal) -> Result<(f64, f64), String> {
     match val.as_nums().as_deref() {
         Some([a, b]) => Ok((*a, *b)),
         _ => Err("expected a pair (a, b)".into()),
     }
 }
 
-fn axis_of(val: &ExtVal) -> Result<Vec3, String> {
+pub(crate) fn axis_of(val: &ExtVal) -> Result<Vec3, String> {
     let a = match val {
         ExtVal::Str(s) => match s.as_str() {
             "x" => v(1.0, 0.0, 0.0),
@@ -823,7 +856,7 @@ fn axis_of(val: &ExtVal) -> Result<Vec3, String> {
 }
 
 /// A part (or joint) named by a bare part name or a string. `None` is the ground.
-fn ref_name(
+pub(crate) fn ref_name(
     scene: &Scene,
     args: &ExtArgs,
     idx: usize,
@@ -861,7 +894,7 @@ fn ref_name(
     Ok(Some(name))
 }
 
-fn joint(scene: &mut Scene, kind: &str, args: &ExtArgs) -> Result<ExtVal, String> {
+pub(crate) fn joint(scene: &mut Scene, kind: &str, args: &ExtArgs) -> Result<ExtVal, String> {
     let base: &[&str] = &["child", "parent", "at", "axis", "range", "name"];
     let flex: &[&str] = &[
         "child", "parent", "at", "axis", "range", "name", "l", "t", "w", "dir", "material",
@@ -980,7 +1013,7 @@ fn joint(scene: &mut Scene, kind: &str, args: &ExtArgs) -> Result<ExtVal, String
     Ok(ExtVal::Str(name))
 }
 
-fn material_arg(args: &ExtArgs) -> Result<String, String> {
+pub(crate) fn material_arg(args: &ExtArgs) -> Result<String, String> {
     let material = string(args, 99, &["material"])?.unwrap_or_else(|| "petg".into());
     if materials::find(&material).is_none() {
         return Err(format!(
@@ -992,7 +1025,7 @@ fn material_arg(args: &ExtArgs) -> Result<String, String> {
 }
 
 /// `zigzag_spring(a, b, at_a=, at_b=, ...)` / `spiral_spring(hub, rim, at=, axis=, ...)`.
-fn spring(scene: &mut Scene, kind: &str, args: &ExtArgs, mmu: f64) -> Result<ExtVal, String> {
+pub(crate) fn spring(scene: &mut Scene, kind: &str, args: &ExtArgs, mmu: f64) -> Result<ExtVal, String> {
     let zig = kind == "zigzag_spring";
     let mut keys = vec!["a", "b", "t", "h", "material", "name"];
     if zig {
@@ -1068,7 +1101,7 @@ fn spring(scene: &mut Scene, kind: &str, args: &ExtArgs, mmu: f64) -> Result<Ext
     Ok(ExtVal::Str(name))
 }
 
-fn coupling(scene: &mut Scene, kind: &str, args: &ExtArgs) -> Result<ExtVal, String> {
+pub(crate) fn coupling(scene: &mut Scene, kind: &str, args: &ExtArgs) -> Result<ExtVal, String> {
     let (ka, kb): (&[&str], &[&str]) = match kind {
         "rack_pair" => (&["pinion", "a"], &["rack", "b"]),
         "lead_screw" => (&["screw", "a"], &["nut", "b"]),
