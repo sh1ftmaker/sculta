@@ -394,6 +394,45 @@ impl Val {
     }
 }
 
+fn val_to_ext(v: Val) -> crate::ext::ExtVal {
+    use crate::ext::ExtVal;
+    match v {
+        Val::Num(n) => ExtVal::Num(n),
+        Val::Bool(b) => ExtVal::Bool(b),
+        Val::Str(s) | Val::BareAxis(s) => ExtVal::Str(s),
+        Val::List(items) => ExtVal::List(items.into_iter().map(val_to_ext).collect()),
+        Val::Mesh(m) => ExtVal::Mesh(m),
+    }
+}
+
+fn val_from_ext(v: crate::ext::ExtVal) -> Val {
+    use crate::ext::ExtVal;
+    match v {
+        ExtVal::Num(n) => Val::Num(n),
+        ExtVal::Bool(b) => Val::Bool(b),
+        ExtVal::Str(s) => Val::Str(s),
+        ExtVal::List(items) => Val::List(items.into_iter().map(val_from_ext).collect()),
+        ExtVal::Mesh(m) => Val::Mesh(m),
+    }
+}
+
+fn ext_args(
+    pos: Vec<Val>,
+    kw: HashMap<String, Val>,
+    names: &ArgNames,
+    line: usize,
+    op_id: u32,
+) -> crate::ext::ExtArgs {
+    crate::ext::ExtArgs {
+        pos: pos.into_iter().map(val_to_ext).collect(),
+        kw: kw.into_iter().map(|(k, v)| (k, val_to_ext(v))).collect(),
+        pos_names: names.pos.clone(),
+        kw_names: names.kw.clone(),
+        line,
+        op_id,
+    }
+}
+
 const MAX_PARSE_DEPTH: usize = 128;
 const MAX_BATCH_POINTS: usize = 512;
 
@@ -3185,13 +3224,26 @@ impl<'a> Parser<'a> {
                 mesh
             }
             _ => {
-                // Some names are both a call and a pipe op (group, anchor): list each once.
-                let mut known: Vec<&str> = CALL_NAMES.to_vec();
-                known.extend(PIPE_OP_NAMES.iter().filter(|op| !CALL_NAMES.contains(op)));
-                return Err(format!(
-                    "{ctx}: unknown function '{name}'{}",
-                    unknown_name_hint(name, &known)
-                ));
+                if let Some(ext) = crate::ext::find(name) {
+                    let args = ext_args(pos, kw.clone(), arg_names, line, op_id);
+                    match ext
+                        .call(self.scene, name, &args)
+                        .map_err(|e| format!("{ctx}: {e}"))?
+                    {
+                        crate::ext::ExtVal::Mesh(m) => Arc::unwrap_or_clone(m),
+                        other => return Ok(val_from_ext(other)),
+                    }
+                } else {
+                    // Some names are both a call and a pipe op (group, anchor): list each once.
+                    let mut known: Vec<&str> = CALL_NAMES.to_vec();
+                    known.extend(PIPE_OP_NAMES.iter().filter(|op| !CALL_NAMES.contains(op)));
+                    let ext_names = crate::ext::extension_names();
+                    known.extend(ext_names.iter().copied());
+                    return Err(format!(
+                        "{ctx}: unknown function '{name}'{}",
+                        unknown_name_hint(name, &known)
+                    ));
+                }
             }
         };
 

@@ -1,0 +1,28 @@
+# Crank-rocker four-bar linkage (Grashof: 10 + 40 <= 35 + 30), driven by a full crank turn.
+units("mm")
+L1 = 40
+L2 = 10
+L3 = 35
+L4 = 30
+th = pi/2
+bx = L2*cos(th)
+by = L2*sin(th)
+# Coupler pin C: intersection of |C-B| = L3 and |C-D| = L4, upper branch.
+dx = L1 - bx
+dy = -by
+dd = sqrt(dx*dx + dy*dy)
+a = (L3*L3 - L4*L4 + dd*dd) / (2*dd)
+hh = sqrt(L3*L3 - a*a)
+cx = bx + a*dx/dd - hh*dy/dd
+cy = by + a*dy/dd + hh*dx/dd
+
+base = box(64, 24, 3, at=(20, 0, -5))
+crank = link(L2, rot=(0, 0, deg(th)))
+coupler = link(L3, rot=(0, 0, deg(atan2(cy - by, cx - bx))), at=(bx, by, 5))
+rocker = link(L4, rot=(0, 0, deg(atan2(cy, cx - L1))), at=(L1, 0, 10))
+
+revolute(crank, base, at=(0, 0, 0))
+revolute(coupler, crank, at=(bx, by, 0))
+revolute(rocker, base, at=(L1, 0, 0))
+revolute(coupler, rocker, at=(cx, cy, 0), name="C")
+drive(crank)

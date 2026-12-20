@@ -1,0 +1,20 @@
+# Worm-driven screw lift: a two-start worm turns a 20-tooth wheel (10:1); the wheel carries a
+# two-start lead screw (6 mm per turn) that lifts a nut on a slide by 6 mm per 10 worm turns.
+units("mm")
+m = 1.5
+zw = 20
+d = 15
+cd = worm_cd(zw, m, d)
+wheel = worm_wheel(zw, m, starts=2, worm_d=d, bore=0, rot=(0, 0, tooth_phase(zw, 90)))
+wm = worm(m, starts=2, d=d, length=24, bore=2.5, phase=worm_phase(2), at=(0, cd, 0), rot=(0, 90, 0))
+rod = screw_rod(12, 3, 40, starts=2, at=(0, 0, 4))
+nut = screw_nut(12, 3, 10, starts=2, along=21, at=(0, 0, 25))
+guide = box(4, 4, 40, at=(19, 0, 30))
+
+revolute(wm, at=(0, cd, 0), axis="x")
+revolute(wheel, at=(0, 0, 0), axis="z")
+fixed(rod, wheel)
+slider(nut, axis="z", range=(-15, 15))
+gear_pair(wm, wheel)
+lead_screw(rod, nut)
+drive(wm, range=(0, -3600))

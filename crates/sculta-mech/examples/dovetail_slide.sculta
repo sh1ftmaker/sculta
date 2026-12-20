@@ -1,0 +1,13 @@
+# Print-in-place dovetail slide with a zigzag return spring.
+# The carriage is printed around the rail with 0.3 mm clearance; the spring is printed between
+# a tab on the carriage and a post on the base, and is unioned with both for printing.
+units("mm")
+rail = dovetail_rail(80)
+  | add(box(100, 24, 3, at=(6, 0, -1.5)))
+  | add(box(4, 16, 19, at=(52, 0, 6.5)))
+carriage = dovetail_carriage(20)
+  | add(box(4, 16, 6, at=(8, 0, 11)))
+
+slider(carriage, rail, axis="x", range=(-25, 15))
+zigzag_spring(carriage, rail, at_a=(10, 0, 11), at_b=(50, 0, 11), coils=8, width=12, t=0.6, h=4)
+drive(carriage, range=(0, -10))

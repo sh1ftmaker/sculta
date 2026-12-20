@@ -1,0 +1,7 @@
+# Print-in-place knuckle hinge: two leaves printed flat with 0.3 mm gaps and 45° cone pins.
+# Leaf "flap" folds up and over "base" about the X axis.
+units("mm")
+base = pip_hinge(40, 6, knuckles=5, gap=0.3, w=18, side=0)
+flap = pip_hinge(40, 6, knuckles=5, gap=0.3, w=18, side=1)
+revolute(flap, base, at=(0, 0, 0), axis="x", range=(0, 180))
+drive(flap)

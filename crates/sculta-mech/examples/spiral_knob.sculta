@@ -1,0 +1,9 @@
+# Return-to-zero knob: a printed spiral spring joins the hub to the frame ring, so the knob
+# springs back when released. Turn it 120° and read the torque it takes.
+units("mm")
+ring = cyl(24, 4) | sub(cyl(20, 6))
+knob = cyl(5, 4) | add(box(3, 12, 4, at=(0, 8, 4)))
+
+revolute(knob, at=(0, 0, 0))
+spiral_spring(knob, ring, r_in=5, r_out=20, turns=3, t=0.8, h=4)
+drive(knob, range=(0, 120))

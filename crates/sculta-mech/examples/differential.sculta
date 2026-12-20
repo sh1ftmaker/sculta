@@ -1,0 +1,25 @@
+# Bevel differential: side gears (16) on Z, two spider gears (12) on a cross pin that the
+# carrier turns about Z. Hold one side and turn the carrier: the other side turns twice as far.
+# 2 sides x 16 teeth / 2 spiders is whole, so both spiders mesh. Mirror copies keep the phase:
+# the top side is the bottom one turned 180° about X, the far spider the near one turned 180°
+# about Z.
+units("mm")
+m = 1.5
+p = bevel_phase(16, 12)
+left = bevel_gear(16, 12, m, bore=3)
+right = bevel_gear(16, 12, m, bore=3, rot=(180, 0, 0))
+spider1 = bevel_gear(12, 16, m, bore=2.3, phase=p, rot=(0, 90, 0))
+spider2 = bevel_gear(12, 16, m, bore=2.3, phase=p, rot=(0, 90, 180))
+carrier = cyl(2, 40, axis="x")
+
+revolute(left, at=(0, 0, 0), axis="z")
+revolute(right, at=(0, 0, 0), axis="z")
+revolute(carrier, at=(0, 0, 0), axis="z")
+revolute(spider1, carrier, at=(0, 0, 0), axis="x")
+revolute(spider2, carrier, at=(0, 0, 0), axis="x")
+gear_pair(left, spider1)
+gear_pair(left, spider2)
+gear_pair(right, spider1)
+gear_pair(right, spider2)
+drive(carrier, range=(0, 180))
+drive(left, range=(0, 0))

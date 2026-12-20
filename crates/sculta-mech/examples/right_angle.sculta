@@ -1,0 +1,12 @@
+# Right-angle drive: a 16-tooth bevel pinion turns a 24-tooth bevel wheel 2:3.
+# Both gears are modelled with their cone apex at the origin, so the wheel only needs turning
+# onto its shaft: rot=(0, 90, 0) carries its axis from Z to X.
+units("mm")
+m = 1.5
+pinion = bevel_gear(16, 24, m, bore=2.5)
+wheel = bevel_gear(24, 16, m, bore=2.5, phase=bevel_phase(16, 24), rot=(0, 90, 0))
+
+revolute(pinion, at=(0, 0, 0), axis="z")
+revolute(wheel, at=(0, 0, 0), axis="x")
+gear_pair(pinion, wheel)
+drive(pinion, range=(0, 360))

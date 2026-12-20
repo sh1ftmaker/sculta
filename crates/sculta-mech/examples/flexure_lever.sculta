@@ -1,0 +1,7 @@
+# Compliant lever: a printed PETG web (6 x 0.6 mm) joins the lever to its anchor block.
+# The web bends in the XY plane (axis Z), the layer-friendly direction for FDM.
+units("mm")
+anchor = box(17, 20, 6, z0=0, at=(-11.5, 0, 0))
+lever = box(57, 8, 6, z0=0, at=(31.5, 0, 0)) | add(cyl(5, 6, z0=0, at=(60, 0, 0)))
+flexure(lever, anchor, at=(0, 0, 3), axis="z", dir=(1, 0, 0), l=6, t=0.6, w=6, material="petg", range=(-15, 15))
+drive(lever, range=(-15, 15))

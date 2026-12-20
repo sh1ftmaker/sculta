@@ -1,0 +1,13 @@
+# Four-slot Geneva drive: one turn of the driver indexes the wheel a quarter turn, then the
+# driver's locking disc holds the wheel still for the other three quarters.
+# Wheel at the origin, driver at +X with its pin pointing away from the wheel (as built).
+units("mm")
+n = 4
+c = 40
+wheel = geneva_wheel(n, c, pin_r=2.5, h=5, bore=2.5)
+driver = geneva_driver(n, c, pin_r=2.5, h=5, bore=2.5, at=(c, 0, 0))
+
+revolute(wheel, at=(0, 0, 0))
+revolute(driver, at=(c, 0, 0))
+geneva(driver, wheel)
+drive(driver, range=(0, 720))

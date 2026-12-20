@@ -81,6 +81,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "sculta-mech"
+version = "0.1.0"
+dependencies = [
+ "sculta-core",
+ "sculta-lang",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "sculta-print"
 version = "0.4.2"
 dependencies = [

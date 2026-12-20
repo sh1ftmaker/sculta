@@ -1,0 +1,8 @@
+# Compliant linear stage: two parallel PETG blades guide the top block along X with no
+# sliding contact (and no backlash). The blades are unioned with both blocks for printing.
+units("mm")
+base = box(40, 30, 6, at=(0, 0, 3))
+stage = box(30, 30, 6, at=(0, 0, 33))
+
+blade_slide(stage, base, at=(0, 0, 18), axis="x", dir=(0, 0, 1), l=24, t=0.8, w=20, spacing=26, range=(-4, 4))
+drive(stage, range=(-3, 3))

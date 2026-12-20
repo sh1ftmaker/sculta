@@ -7,6 +7,7 @@
 
 mod bare_expr;
 pub mod compact;
+pub mod ext;
 mod pipe_expr;
 pub mod pipeline;
 

@@ -1,0 +1,10 @@
+# Ratchet: a lever rocks back and forth through 30°; a one-way pawl turns the wheel only on
+# the forward strokes, so three swings advance it 90°.
+units("mm")
+wheel = spur(24, 1.5, 5, bore=2.5)
+lever = link(40, 6, 3, hole=2.6, at=(0, 0, 5))
+
+revolute(wheel, at=(0, 0, 0))
+revolute(lever, at=(0, 0, 0))
+one_way(lever, wheel)
+drive(lever, range=(0, 30), cycles=3)

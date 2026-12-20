@@ -1,0 +1,24 @@
+# Cardan (universal) joint between shafts 30° apart. The cross is its own part, turning in
+# both yokes, so the solver closes a spatial loop. The output shaft's speed swings between
+# cos(30°) and 1/cos(30°) of the input's: the classic Cardan fluctuation.
+units("mm")
+shaft_a = box(3, 18, 8, at=(-10.5, 0, 0))
+  | add(box(16, 2, 8, at=(-4, 8, 0)))
+  | add(box(16, 2, 8, at=(-4, -8, 0)))
+  | sub(cyl(1.85, 20, axis="y"))
+  | add(cyl(3, 40, axis="x", at=(-31, 0, 0)))
+cross = box(5, 5, 5)
+  | add(cyl(1.5, 19, axis="y"))
+  | add(cyl(1.5, 19, axis="z"))
+shaft_b = box(3, 8, 18, at=(10.5, 0, 0))
+  | add(box(16, 8, 2, at=(4, 0, 8)))
+  | add(box(16, 8, 2, at=(4, 0, -8)))
+  | sub(cyl(1.85, 20, axis="z"))
+  | add(cyl(3, 40, axis="x", at=(31, 0, 0)))
+  | rot(0, 0, 30)
+
+revolute(shaft_a, at=(0, 0, 0), axis="x")
+revolute(cross, shaft_a, at=(0, 0, 0), axis="y")
+revolute(shaft_b, cross, at=(0, 0, 0), axis="z")
+revolute(shaft_b, at=(0, 0, 0), axis=(cos(rad(30)), sin(rad(30)), 0), name="bearing_b")
+drive(shaft_a, range=(0, 360))
