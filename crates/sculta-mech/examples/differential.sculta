@@ -3,20 +3,64 @@
 # 2 sides x 16 teeth / 2 spiders is whole, so both spiders mesh. Mirror copies keep the phase:
 # the top side is the bottom one turned 180° about X, the far spider the near one turned 180°
 # about Z.
+#
+# Print: PLA, 0.2 mm layers, no supports. Eight parts, printed apart (default backlash):
+#   base - plate on the bed; its hex post holds the left side gear still.
+#   left, right, spider1, spider2 - flat back face on the bed, teeth up.
+#   carrier - a rectangular cage: lay it on a flat side (the -Y face) so every hole is
+#             horizontal; the holes have 45° pointed roofs toward +Y.
+#   right_shaft - pointer on the bed, hex up.  cross_pin - standing on its head.
+# Hardware: none (an M4x40 screw can replace the printed cross pin).
+# Assemble: put the left gear on the base's hex through the carrier's bottom hole, hold the
+#   spiders inside the cage and push the cross pin through cage and spiders, set the right gear
+#   on top and push the right shaft down through the cage into its hex. Turn the cage: the
+#   pointer turns twice as far.
 units("mm")
 m = 1.5
+gap = 0.5            # running gap between parts
+fit = 0.35           # radial clearance of a part turning on a pin or in a hole
+hex_r = 3.5          # side-gear hex shafts (corner radius)
+pin_d = 4            # cross pin
+plate_t = 4          # carrier wall thickness
+cage_d = 14          # carrier depth along Y
 p = bevel_phase(16, 12)
-left = bevel_gear(16, 12, m, bore=3)
-right = bevel_gear(16, 12, m, bore=3, rot=(180, 0, 0))
-spider1 = bevel_gear(12, 16, m, bore=2.3, phase=p, rot=(0, 90, 0))
-spider2 = bevel_gear(12, 16, m, bore=2.3, phase=p, rot=(0, 90, 180))
-carrier = cyl(2, 40, axis="x")
+_hex = cyl(hex_r + 0.2, 60, segs=6)
+left = bevel_gear(16, 12, m) | sub(_hex)
+right = bevel_gear(16, 12, m, rot=(180, 0, 0)) | sub(_hex)
+spider1 = bevel_gear(12, 16, m, bore=pin_d/2 + fit, phase=p, rot=(0, 90, 0))
+spider2 = bevel_gear(12, 16, m, bore=pin_d/2 + fit, phase=p, rot=(0, 90, 180))
+
+# Cage around the gears: side walls carry the cross pin, top and bottom plates turn on the
+# side-gear shafts. Back faces: side gears at |z| = 12.75, spiders at |x| = 15.38.
+zi = 12.75 + gap
+xi = 15.38 + gap
+zo = zi + plate_t
+xo = xi + plate_t
+carrier = box(2*xo, cage_d, plate_t, at=(0, 0, (zi + zo)/2))
+  | add(box(2*xo, cage_d, plate_t, at=(0, 0, -(zi + zo)/2)))
+  | add(box(plate_t, cage_d, 2*zo, at=[((xi + xo)/2, 0, 0), (-(xi + xo)/2, 0, 0)]))
+  | sub(cyl(hex_r + fit, 60))
+  | sub(box(1.9*(hex_r + fit), 1.9*(hex_r + fit), 60, rot=(0, 0, 45)) | intersect(box(2*hex_r, 1.25*(hex_r + fit), 61, at=(0, 1.375*(hex_r + fit), 0))))
+  | sub(cyl(pin_d/2 + 0.1, 60, axis="x"))
+  | sub(box(60, 1.9*(pin_d/2 + 0.1), 1.9*(pin_d/2 + 0.1), rot=(45, 0, 0)) | intersect(box(61, 1.25*(pin_d/2 + 0.1), pin_d, at=(0, 1.375*(pin_d/2 + 0.1), 0))))
+cross_pin = pin(pin_d, 2*xo + 1, head=2*pin_d, head_h=2, rot=(0, 90, 0), at=(-xo, 0, 0))
+
+# Base with the hex post that holds the left side gear; the right side gear's shaft carries a
+# pointer above the cage. The hexes stop 0.4 mm short of the gears' inner faces.
+zb = -zo - gap
+base = box(50, 50, 4, z0=zb - 4)
+  | add(cyl(hex_r, -5.5 - zb, segs=6, z0=zb - 0.1))
+right_shaft = cyl(hex_r, zo + gap + 0.1 - 5.6, segs=6, z0=5.6)
+  | add(cyl(8, 3, z0=zo + gap))
+  | add(box(4, 16, 3, z0=zo + gap, at=(0, 8, 0)))
 
 revolute(left, at=(0, 0, 0), axis="z")
 revolute(right, at=(0, 0, 0), axis="z")
 revolute(carrier, at=(0, 0, 0), axis="z")
 revolute(spider1, carrier, at=(0, 0, 0), axis="x")
 revolute(spider2, carrier, at=(0, 0, 0), axis="x")
+fixed(cross_pin, carrier)
+fixed(right_shaft, right)
 gear_pair(left, spider1)
 gear_pair(left, spider2)
 gear_pair(right, spider1)
