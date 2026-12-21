@@ -8,6 +8,7 @@
 pub mod click;
 pub mod geom2;
 pub mod ratchet;
+pub mod snap;
 
 use crate::decl::{self, CouplingDecl, CouplingKind, FlexSpec, JointDecl, JointKind};
 use crate::ext::{allow, count, num, ref_name, string, Area};
@@ -20,7 +21,7 @@ use sculta_lang::ext::{ExtArgs, ExtVal};
 use std::sync::Arc;
 
 /// Function names this module adds to `Sculta-Pipe`.
-pub const NAMES: &[&str] = &["ratchet_wheel", "pawl", "click"];
+pub const NAMES: &[&str] = &["ratchet_wheel", "pawl", "snap_hook", "click"];
 
 /// Lines for `sculta-mech spec`.
 pub const SPEC: &str = r#"PRINTED PARTS (print flat on the bed, z = 0 up; everything that flexes bends in XY; gap = print-in-place clearance)
@@ -32,6 +33,11 @@ pub const SPEC: &str = r#"PRINTED PARTS (print flat on the bed, z = 0 up; everyt
        side="pawl"|"pocket")             pawl built in place in the tooth gap nearest `angle` (deg) around the
                                           placed wheel, with a flexure web at its pivot; side="pocket": the cut
                                           its carrier needs. stagger = fraction of a pitch (finer resolution)
+  snap_hook(l, t, w, undercut, lead=30, ret=90, land=, mu=0.3, flip=false, gap=0.3mm, material="petg",
+            side="hook"|"slot", at=, rot=)  cantilever snap built flat: root at the origin, beam along +X (l long,
+                                          t thick in Y, w tall), catch `undercut` proud on +Y (-Y with flip);
+                                          the part is the head, click() adds the beam as its flexure web;
+                                          side="slot": the room it flexes in, to cut from a plate around it
   click(follower, carrier, driver, name=)  the follower (pawl, snap hook, detent arm) bends on its flexure
                                           (declared from the part's data) only as far as the driver pushes it;
                                           reports lift, spring strain, forces and part checks
@@ -53,6 +59,7 @@ fn call(scene: &mut Scene, name: &str, args: &ExtArgs) -> Option<Result<ExtVal, 
     Some(match name {
         "ratchet_wheel" => ratchet_wheel(args, mm, mmu),
         "pawl" => pawl(args, mm, mmu),
+        "snap_hook" => snap_hook(args, mm, mmu),
         "click" => click_decl(scene, args),
         _ => Err(format!("unknown printed-part function '{name}'")),
     })
@@ -157,6 +164,35 @@ fn pawl(args: &ExtArgs, mm: f64, mmu: impl Fn(f64) -> f64) -> Result<ExtVal, Str
     )?)))
 }
 
+fn snap_hook(args: &ExtArgs, mm: f64, mmu: impl Fn(f64) -> f64) -> Result<ExtVal, String> {
+    let mut keys = vec![
+        "l", "t", "w", "undercut", "u", "lead", "ret", "land", "mu", "flip", "gap", "material",
+        "side",
+    ];
+    keys.extend(crate::ext::PLACEMENT);
+    allow(args, &keys, true)?;
+    let t = num(args, 1, &["t"], None)?;
+    let h = snap::Hook {
+        l: num(args, 0, &["l"], None)?,
+        t,
+        w: num(args, 2, &["w"], None)?,
+        u: num(args, 3, &["undercut", "u"], None)?,
+        lead: num(args, 99, &["lead"], Some(30.0))?.to_radians(),
+        ret: num(args, 99, &["ret"], Some(90.0))?.to_radians(),
+        land: num(args, 99, &["land"], Some(mmu(0.8).max(0.5 * t)))?,
+        mu: num(args, 99, &["mu"], Some(0.3))?,
+        flip: crate::ext::flag(args, &["flip"], false)?,
+        material: material(args)?,
+    };
+    h.check(mm)?;
+    let gap = num(args, 99, &["gap"], Some(mmu(0.3)))?;
+    let mesh = match side_of(args, &["hook", "slot"])?.as_str() {
+        "slot" => h.slot(gap, args.op_id)?,
+        _ => h.mesh(args.op_id)?,
+    };
+    Ok(ExtVal::Mesh(Arc::new(mesh)))
+}
+
 /// Design data with a flexure: (kind, data).
 fn flex_info(mesh: &sculta_core::PolyMesh) -> Option<Info> {
     let i = any_info(mesh)?;
@@ -184,11 +220,23 @@ fn click_decl(scene: &mut Scene, args: &ExtArgs) -> Result<ExtVal, String> {
                 "'{fol}' has no joint and no built-in flexure: declare flexure({fol}, ...) or revolute({fol}, ...) first"
             )
         })?;
+        // Parts built about the origin carry their flexure in local coordinates.
+        let (at, dir) = if i.num("local") == Some(1.0) {
+            let pl = geom2::place(mesh, &i).map_err(|e| format!("'{fol}': {e}"))?;
+            let p = pl.p(i.p2("p")?);
+            let d = pl.d(i.p2("d")?);
+            (v(p.0, p.1, pl.dz + i.get("pz")?), v(d.0, d.1, 0.0))
+        } else {
+            (
+                v(i.get("px")?, i.get("py")?, i.get("pz")?),
+                v(i.get("dx")?, i.get("dy")?, 0.0),
+            )
+        };
         let spec = FlexSpec {
             l: i.get("l")?,
             t: i.get("t")?,
             w: i.get("w")?,
-            dir: Some(v(i.get("dx")?, i.get("dy")?, 0.0)),
+            dir: Some(dir),
             material: i.str("mat").unwrap_or("petg").to_string(),
             slices: 8,
         };
@@ -197,7 +245,7 @@ fn click_decl(scene: &mut Scene, args: &ExtArgs) -> Result<ExtVal, String> {
             kind: JointKind::Flexure(spec),
             child: fol.clone(),
             parent: carrier,
-            at: v(i.get("px")?, i.get("py")?, i.get("pz")?),
+            at,
             axis: v(0.0, 0.0, 1.0),
             range: None,
             line: args.line,
@@ -230,8 +278,13 @@ fn click_decl(scene: &mut Scene, args: &ExtArgs) -> Result<ExtVal, String> {
 pub fn notes(m: &Mechanism, k: &ClickModel) -> Vec<String> {
     let fol = &m.bodies[m.joints[k.joint].child].mesh;
     let drv = &m.bodies[k.driver].mesh;
-    let mut out = spring_notes(m, k);
+    let mut out = attach_notes(m, k);
     let unit = if k.turn { "N·mm" } else { "N" };
+    if let Some(i) = find_info(fol, "snap") {
+        out.extend(snap_notes(m, k, &i));
+        return out;
+    }
+    out.extend(spring_notes(m, k));
     if let (Some(p), Some(_)) = (find_info(fol, "pawl"), find_info(drv, "ratchet")) {
         match ratchet::find_wheel(drv) {
             Ok((w, ..)) => out.extend(ratchet_notes(m, k, &p, &w)),
@@ -243,6 +296,117 @@ pub fn notes(m: &Mechanism, k: &ClickModel) -> Vec<String> {
             fmt(fwd),
             fmt(back)
         ));
+    }
+    out
+}
+
+/// The follower's flexure web must reach into both parts it joins, or it prints loose.
+fn attach_notes(m: &Mechanism, k: &ClickModel) -> Vec<String> {
+    let mut out = Vec::new();
+    let j = &m.joints[k.joint];
+    let JointKind::Flexure(f) = &j.kind else {
+        return out;
+    };
+    let Some(dir) = f.dir.map(|d| d.normalized()) else {
+        return out;
+    };
+    let reach = 0.5 * f.l + 0.5 * crate::compliant::extend_len(f.t, f.l);
+    let plane = geom2::Plane::new(j.at, j.axis.normalized());
+    let id = crate::rigid::Rigid::IDENTITY;
+    let mut ends = vec![(j.child, 1.0)];
+    if let Some(p) = j.parent {
+        ends.push((p, -1.0));
+    }
+    for (b, sg) in ends {
+        let segs = geom2::section(&m.bodies[b].mesh, &id, &plane);
+        let p = crate::rigid::add(j.at, crate::rigid::mul(dir, sg * reach));
+        if !geom2::inside_segs(plane.to2(p), &segs) {
+            out.push(format!(
+                "ERROR the {} end of '{}''s flexure web does not sit inside '{}': it would print loose; {}",
+                if sg > 0.0 { "free" } else { "root" },
+                j.name,
+                m.bodies[b].name,
+                if sg > 0.0 {
+                    "rebuild the part rather than cutting it"
+                } else {
+                    "move the part so its root is on the carrier, or extend the carrier there"
+                }
+            ));
+        }
+    }
+    out
+}
+
+/// Snap hook: Bayer's closed forms at the deflection the mating part forces.
+fn snap_notes(m: &Mechanism, k: &ClickModel, i: &Info) -> Vec<String> {
+    let mut out = Vec::new();
+    let Ok(h) = snap::from_info(i) else {
+        return out;
+    };
+    let Some(mat) = crate::materials::find(&h.material) else {
+        return out;
+    };
+    let mm = m.unit_mm;
+    let reach = i.num("reach").unwrap_or(h.l);
+    // The head turns about the beam's middle in the model: the land moves this far.
+    let y = k.lift.max() * (reach - 0.5 * h.l);
+    let b = snap::bayer(
+        snap::Beam {
+            l: reach * mm,
+            t: h.t * mm,
+            w: h.w * mm,
+        },
+        y * mm,
+        mat.e_mpa,
+        h.mu,
+        h.lead,
+        h.ret,
+    );
+    let safe_y = 0.67 * mat.strain_limit * (reach * mm).powi(2) / (h.t * mm);
+    out.push(if b.strain > mat.strain_limit {
+        format!(
+            "ERROR the hook deflects {} mm at the catch: {:.2}% root strain over the {:.1}% {} limit (it takes {} mm); lengthen l, thin t or reduce the undercut",
+            fmt(y * mm),
+            b.strain * 100.0,
+            mat.strain_limit * 100.0,
+            mat.id,
+            fmt(safe_y)
+        )
+    } else {
+        format!(
+            "snap hook deflects {} mm at the catch: {:.2}% root strain (limit {:.1}% for {}, good to {} mm); Bayer y = 0.67·ε·l²/t with l = {} mm to the catch",
+            fmt(y * mm),
+            b.strain * 100.0,
+            mat.strain_limit * 100.0,
+            mat.id,
+            fmt(safe_y),
+            fmt(reach * mm)
+        )
+    });
+    out.push(
+        "the flexure line below assumes an even bend; an end-loaded hook strains about 1.5x that at its root (the line above)".into(),
+    );
+    out.push(format!(
+        "deflection force {} N; pushing it home takes about {} N (μ {}, {:.0}° lead)",
+        fmt(b.p),
+        fmt(b.mate),
+        fmt(h.mu),
+        h.lead.to_degrees()
+    ));
+    out.push(match b.part {
+        Some(f) => format!(
+            "pulling it apart takes about {} N ({:.0}° retention face)",
+            fmt(f),
+            h.ret.to_degrees()
+        ),
+        None => format!(
+            "it does not pull apart ({:.0}° retention face locks with μ {}): press the hook in to release it",
+            h.ret.to_degrees(),
+            fmt(h.mu)
+        ),
+    });
+    if mat.id == "pla" {
+        out.push("PLA snaps are fine for a few assemblies but crack with repeated use; PETG, PP or nylon last".into());
     }
     out
 }

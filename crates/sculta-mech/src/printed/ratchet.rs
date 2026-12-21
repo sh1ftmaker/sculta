@@ -11,8 +11,8 @@
 //! spring that drops it back into each gap.
 
 use super::geom2::{
-    arc, ccw, circle, clip, encode, grow_convex, hull, line_hit, locate, p_add, p_cross, p_dot,
-    p_len, p_mul, p_perp, p_rot, p_sub, p_unit, polar, tidy, Info, P2,
+    arc, ccw, circle, clip, encode, grow_convex, hull, line_hit, locate, p_add, p_dot, p_len,
+    p_mul, p_perp, p_rot, p_sub, p_unit, polar, tidy, Info, P2,
 };
 use sculta_core::boolean::{boolean_op, BoolOp};
 use sculta_core::curves::make_extrude_2d_with_holes;
@@ -166,38 +166,12 @@ fn fmt(x: f64) -> String {
     super::click::fmt(x)
 }
 
-/// Tag the side faces that lie on the segment `a`–`b` with outward normal `n`.
-fn tag_ref(mesh: &mut PolyMesh, a: P2, b: P2, n: P2, tag: &str) {
-    let len = p_len(p_sub(b, a));
-    let tol = 1e-7 * len.max(1.0);
-    let d = p_unit(p_sub(b, a));
-    for fi in 0..mesh.faces.len() {
-        let nrm = mesh.face_normal(fi);
-        if nrm.z.abs() > 1e-6 || p_dot((nrm.x, nrm.y), n) < 0.99 {
-            continue;
-        }
-        let on = mesh.faces[fi].verts.iter().all(|&vi| {
-            let p = mesh.verts[vi];
-            let q = p_sub((p.x, p.y), a);
-            p_cross(d, q).abs() < tol && p_dot(q, d) > -tol && p_dot(q, d) < len + tol
-        });
-        if on {
-            mesh.faces[fi].add_tag(tag);
-        }
-    }
-}
-
 /// The 45° double-cone envelope a chamfered wheel turns in, grown by `gap` (a seat to cut from
 /// a housing so the wheel is held captive: it prints in place and cannot fall out).
 pub fn seat(w: &Wheel, gap: f64, op_id: u32) -> Result<PolyMesh, String> {
     let (c, g, h, r) = (w.chamfer, gap, w.h, w.r);
     if c <= 0.0 {
-        let prof = [
-            (0.0, -h),
-            (r + g, -h),
-            (r + g, 2.0 * h),
-            (0.0, 2.0 * h),
-        ];
+        let prof = [(0.0, -h), (r + g, -h), (r + g, 2.0 * h), (0.0, 2.0 * h)];
         return make_revolve(&circumscribe(&prof), SEGS, op_id);
     }
     let rho0 = r - c + g * 2f64.sqrt();
@@ -276,7 +250,7 @@ pub fn wheel(w: &Wheel, bore: f64, hex: f64, op_id: u32) -> Result<PolyMesh, Str
         m = boolean_op(&m, &env, BoolOp::Intersect, None, op_id)?;
     }
     let (a, b, n) = w.face0();
-    tag_ref(&mut m, a, b, n, REF);
+    super::geom2::tag_ref(&mut m, a, b, n, REF);
     m.tag_all_faces(&w.tag());
     Ok(m)
 }

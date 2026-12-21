@@ -497,3 +497,91 @@ pub fn locate(
     }
     Err("could not find where it was placed (keep its axis on Z)".into())
 }
+
+/// Tag the side faces that lie on the segment `a`–`b` with outward normal `n`.
+pub fn tag_ref(mesh: &mut PolyMesh, a: P2, b: P2, n: P2, tag: &str) {
+    let len = p_len(p_sub(b, a));
+    let tol = 1e-7 * len.max(1.0);
+    let d = p_unit(p_sub(b, a));
+    for fi in 0..mesh.faces.len() {
+        let nrm = mesh.face_normal(fi);
+        if nrm.z.abs() > 1e-6 || p_dot((nrm.x, nrm.y), n) < 0.99 {
+            continue;
+        }
+        let on = mesh.faces[fi].verts.iter().all(|&vi| {
+            let p = mesh.verts[vi];
+            let q = p_sub((p.x, p.y), a);
+            p_cross(d, q).abs() < tol && p_dot(q, d) > -tol && p_dot(q, d) < len + tol
+        });
+        if on {
+            mesh.faces[fi].add_tag(tag);
+        }
+    }
+}
+
+/// Is `p` inside the region bounded by the segment soup (even-odd ray cast)?
+pub fn inside_segs(p: P2, segs: &[Seg]) -> bool {
+    let mut odd = false;
+    for s in segs {
+        let (a, b) = (s.0, s.1);
+        if (a.1 > p.1) != (b.1 > p.1) {
+            let x = a.0 + (p.1 - a.1) * (b.0 - a.0) / (b.1 - a.1);
+            if x > p.0 {
+                odd = !odd;
+            }
+        }
+    }
+    odd
+}
+
+/// Faces of a flat part built about the origin that tell where it was moved: `REF` on a side
+/// face (segment `a`-`b`, outward normal `n` in local XY), `REF2` on a side face whose normal
+/// `m` is not parallel to `n` (to catch a mirrored part).
+pub const REF: &str = "mech:ref";
+pub const REF2: &str = "mech:ref2";
+
+/// A flat part's move from its local frame: turn `th` about +Z, then shift by `c` and `dz`.
+#[derive(Debug, Clone, Copy)]
+pub struct Placed {
+    pub c: P2,
+    pub th: f64,
+    pub dz: f64,
+}
+
+impl Placed {
+    pub fn p(&self, q: P2) -> P2 {
+        p_add(self.c, p_rot(q, (0.0, 0.0), self.th))
+    }
+
+    pub fn d(&self, q: P2) -> P2 {
+        p_rot(q, (0.0, 0.0), self.th)
+    }
+}
+
+/// Tag a freshly built flat part (local frame, bottom on z = 0) so `place` can find it later.
+pub fn tag_place(mesh: &mut PolyMesh, a: P2, b: P2, n: P2, m: (P2, P2, P2)) {
+    tag_ref(mesh, a, b, n, REF);
+    tag_ref(mesh, m.0, m.1, m.2, REF2);
+}
+
+/// Where a part tagged by `tag_place` is now; the reference data are read from `info`
+/// (`ax ay bx by nx ny` and the second face's normal `mx my`).
+pub fn place(mesh: &PolyMesh, info: &Info) -> Result<Placed, String> {
+    let (a, b, n) = (info.p2("a")?, info.p2("b")?, info.p2("n")?);
+    let (c, th, dz) = locate(mesh, REF, a, b, n)?;
+    let mut sum = Vec3::ZERO;
+    for (fi, f) in mesh.faces.iter().enumerate() {
+        if f.tags.iter().any(|t| t.as_str() == REF2) {
+            sum = add(sum, mesh.face_normal(fi));
+        }
+    }
+    if sum.len() < 1e-12 {
+        return Err("its reference face is gone (was it cut away?)".into());
+    }
+    let m = p_rot(info.p2("m")?, (0.0, 0.0), th);
+    let s = sum.normalized();
+    if p_dot((s.x, s.y), m) < 0.9 {
+        return Err("it was mirrored: build it with flip=true instead of mirroring it".into());
+    }
+    Ok(Placed { c, th, dz })
+}
