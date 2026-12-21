@@ -1,9 +1,12 @@
 # sculta-mech
 
-Moving assemblies for Sculta: spur, bevel and worm gears, pulleys and belts, racks, lead screws,
-cams, Geneva drives, ratchets, levers and linkages (planar and spatial), print-in-place hinges,
-dovetail slides, compliant flexures and printed springs. A script builds the parts as usual, declares how
-they move, and `sculta-mech` solves the motion, checks it and exports it.
+Moving assemblies for Sculta, made for people with FDM 3D printers: spur, helical, bevel, worm,
+crossed-helical and cycloidal gearing, pulleys, belts and chains, racks and lead screws, cams,
+Geneva drives, ratchets and detents, linkages (planar and spatial), print-in-place hinges, ball
+joints and universal joints, snap fits, flexures, printed springs, bistable switches, bearing seats,
+motor mounts, couplers and a marble-run kit. A script builds the parts as usual, declares how they
+move, and `sculta-mech` solves the motion, checks it (including whether it will print and
+assemble) and exports it: an animation, pose sheets and a print-ready 3MF.
 
 This is an opt-in crate, outside the workspace's default members. Core binaries (`sculta`,
 `sculta-mcp`, `sculta-wasm`) are unchanged: the functions below only exist in `sculta-mech`.
@@ -15,6 +18,22 @@ cargo build --release -p sculta-mech
 ./target/release/sculta-mech export crates/sculta-mech/examples/planetary.sculta -o poses.png
 ./target/release/sculta-mech spec        # the function reference
 ```
+
+## Examples
+
+Every script in [`examples/`](examples) is a printable object: its header gives material, layer
+height, orientation (no supports), which parts print in place and which print apart, the hardware
+to buy (M3 screws, 608 bearings, 5/8 mm shafts, NEMA 17 or 28BYJ-48 motors, 16 mm marbles), and
+how to assemble it. Each one passes `check` and exports a 3MF.
+
+| Area | Examples |
+|---|---|
+| Gears | `planetary`, `drivetrain`, `right_angle`, `differential`, `screw_lift`, `shifted_pinion`, `crossed_helical`, `cycloidal` |
+| Linkages | `fourbar`, `coupler_curve`, `jansen_leg`, `hoeken_straight`, `pantograph`, `scotch_yoke`, `crank_slider`, `whitworth`, `quick_return`, `toggle_clamp`, `cardan` |
+| Intermittent and one-way | `cam_lifter`, `geneva`, `ratchet`, `pip_ratchet_wrench`, `pip_click_dial`, `dog_winch` |
+| Compliant and snap | `flexure_lever`, `blade_stage`, `pip_flex_stage`, `dovetail_slide`, `spiral_knob`, `pip_bistable_toggle`, `snap_buckle` |
+| Print-in-place joints | `pip_hinge`, `pip_ball_arm`, `pip_universal_joint` |
+| Hardware and kits | `oldham_drive`, `belt_idler`, `chain_drive`, `marble_lift` |
 
 ## A first mechanism
 
@@ -93,13 +112,49 @@ MECH OK: 2 parts (2 moving), 2 joints, 1 DOF, 1 drive(s), 49 poses
 `check` exits 0 when there are no issues, 1 when there are, and 2 on errors. `--json` prints the
 report as JSON.
 
+## More function groups
+
+- **Gear drives.** `spur(..., shift=)` and `ring_gear(..., shift=)` cut profile-shifted teeth;
+  place the mate at `gear_cd(z1, z2, m, shift=(x1, x2))`. Every gear pair reports a Lewis strength
+  screen for its printed material (allowable torque per gear against `gear_pair(..., torque=)` or
+  the drive effort) and whether the tooth tips are wide enough to print. `crossed_helical` drives
+  skew shafts; `cycloid_disc`, `cycloid_ring`, `cycloid_output` and `cycloid_pair` build a
+  cycloidal reducer and check for loops, cusps, hole fit and balance.
+- **Linkages.** `fourbar(...)` and `linkage(kind, scale=)` (Chebyshev, Hoeken, Watt,
+  Peaucellier–Lipkin, Jansen, Klann, pantograph) build stacked, M3-pinned printable links with their
+  joints, a drive and a trace. For every loop of four parallel revolutes `check` reports the
+  Grashof class, transmission-angle range (`linkage_config(warn=, error=)`), dead centres, toggles
+  and time ratio; sliders get stroke and quick-return ratio. `trace(part, point=)` records any
+  point's path.
+- **Loads and contact.** `gravity()` weighs moving parts from volume, material density and printed
+  fill (`mass()` overrides); `force()` and `torque()` add loads. Undriven joints settle where springs
+  and loads balance, and `check` reports what the drive must push, hold back and hold at the end.
+  `slot()` lets a pin ride a straight, polyline or arc slot (`slot_cut()` makes it); running off the
+  end is an error. `engage()` is a dog clutch; `advantage()` reports mechanical advantage (a toggle
+  clamp's clamping force). An event timeline (ratchet engage/hold, stops, slot ends, Geneva and cam
+  phases, engagement, dead centres) is located by bisection and included in `--json`.
+- **Print-in-place parts.** `ratchet_wheel` + `pawl` and `detent` + `detent_arm` build wheels with
+  flexure-sprung pawls or arms, and `click()` makes them follow the teeth. `snap_hook` sizes flat
+  cantilever snaps (Bayer's formulas). `bistable` is a double-cosine snap-through switch (h/t ≥
+  2.31). `flex_parallel` builds single or folded parallelogram stages. `ball_socket` and
+  `ujoint_cross`/`ujoint_yoke` print ball joints and Cardan joints in place without supports.
+- **Standard hardware.** `bearing_seat`, `bushing`, `motor_mount`, `shaft`, `coupler` (clamp or a
+  working Oldham), `crank_handle`, `sprocket`/`chain`, belt profiles `gt3`, `htd3m`, `htd5m`, `mxl`,
+  `t2.5`, `t5`, and a marble kit (`marble_track`, `archimedes_screw`, `funnel`), with every
+  dimension from a cited table; anything unpublished is asked for. Motors, steel shafts, bearings
+  and marbles are drawn and collision-checked but left out of print exports, and `check` lists them
+  as hardware to buy.
+
+Run `sculta-mech spec` for every function and its defaults.
+
 ## Exports
 
 | Output | What you get |
 |---|---|
 | `-o out.glb` | The scene with a keyframed glTF animation of the drive path. Full-turn drives loop; others play forward and back. Flexure webs bend as slices; open belts are drawn. |
 | `-o out.png` | A grid of poses (`--poses 6 --view iso --size 360`) from one fixed camera. |
-| `-o out.3mf` (`.stl`, `.obj`, `.step`, `--static .glb`) | The modelled pose for printing, with each flexure web, blade and spring unioned into the parts it joins. |
+| `-o out.3mf` (`.stl`, `.obj`, `.step`, `--static .glb`) | The modelled pose for printing, with each flexure web, blade and spring unioned into the parts it joins; bought hardware left out. |
+| `-o path.svg` / `-o path.csv` | The paths of `trace()` points over the drive, 1:1, with fixed pivots marked (`--samples N`, default 360). |
 
 ## Print-in-place notes
 
@@ -115,12 +170,17 @@ report as JSON.
 
 ## Limits
 
-- Crossed helical, cycloidal and non-circular gears are not built in yet; `couple(a, b, ratio=)`
-  covers any fixed ratio.
-- Cam followers translate along a line through the cam axis; swinging followers, slots and other
-  general contacts are not modelled. The follower is held on the cam (no lift-off).
-- Statics are quasi-static: no inertia, friction or gravity. Ratchets switch on the drive's
-  direction, without pawl geometry.
+- Statics are quasi-static: no inertia and no friction in the solver (friction appears only as
+  factors in notes). Forces are constant world forces; only moving parts get mass.
+- Cam followers translate along a line through the cam axis and stay on the cam (no lift-off);
+  slots carry the pin's centre point, without pin radius or side play.
+- `engage()` locks at whatever relative angle it meets: dog count and alignment are not modelled.
+- Linkage builders lay links flat in the XY plane; time ratios and dead centres need full-turn
+  drives. Traced paths export to SVG/CSV, not into the glTF.
+- Gear strength is a Lewis screen (no speed factor, wear or heat); material limits are typical
+  datasheet values, a screen and not a qualification.
+- Gear trains print apart at the default backlash; raise `backlash=` above the print clearance to
+  print them in place.
 - `bore=` is a radius, like Sculta's own `gear()` and `cyl()`.
 
 See [ROADMAP.md](ROADMAP.md) for the mechanisms and solver capabilities planned next.

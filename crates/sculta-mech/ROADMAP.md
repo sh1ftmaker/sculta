@@ -24,6 +24,22 @@
   one-way state and hard stops (C4, simplified); quasi-static energy with settling of undriven
   motion and input effort (C5).
 - **Drives:** one-way ranges or oscillating `cycles=`.
+- **Second round (merged from per-area branches):**
+  - *Gear drives:* profile shift with working centre distance, Lewis strength screen and tip-land
+    check, crossed helical gears, cycloidal reducer parts and coupling.
+  - *Linkages:* `fourbar` and `linkage` presets (Chebyshev, Hoeken, Watt, Peaucellier–Lipkin,
+    Jansen, Klann, pantograph), Grashof class, transmission angle, dead centres, time ratios,
+    `trace` with SVG/CSV export; Scotch yoke, crank-slider and Whitworth examples.
+  - *Loads and contact:* gravity with printed-fill masses, forces and torques in the statics,
+    drive effort along the path, pin-in-slot contact, `engage` windows (dog clutch),
+    `advantage`, an event timeline located by bisection.
+  - *Print-in-place parts:* ratchet wheel and pawl with `click`, snap hooks, detents, bistable
+    switch, parallelogram flexure stages, ball sockets, Cardan cross and yokes.
+  - *Hardware:* bearing seats and bushings, motor mounts, shafts, clamp and Oldham couplers,
+    crank handles, sprockets and chains, six more belt profiles, marble track, Archimedes screw,
+    funnel.
+  - *Examples:* every example is a printable object with print settings, hardware and assembly
+    notes in its header.
 - **Checks:** DOF vs drives, joint travel and range limits, swept interference between every pair
   of relatively moving parts, print clearance, gear geometry (module, pressure angle, centre
   distance, contact ratio, undercut, internal interference), belt length and standard GT2 loops,
@@ -61,7 +77,7 @@ Existing joints + gear/belt/rack/lead-screw/linear couplings. Fixed non-parallel
 - **Planetary checks, compound/Wolfrom, gear bearing** **(done: assembly and planet-clearance checks)** — `planetary(sun=12, planet=18, ring=48, n=3, stages=2)`,
   `gear_bearing(od=50, h=15)` (herringbone print-in-place [R6]). Checks: (zs+zr)/n ∈ ℤ, zp+2 < (zs+zp)·sin(π/n),
   zr = zs+2zp or matched by shift [R7]. S · high.
-- **Profile shift + printed-gear strength** — `spur(..., shift=0.3)`; checks: undercut-free z_min vs shift, Lewis
+- **Profile shift + printed-gear strength** **(done)** — `spur(..., shift=0.3)`; checks: undercut-free z_min vs shift, Lewis
   σ = Ft/(b·m·Y) vs a derated material allowable ("unchecked" without a table entry), tip land ≥ 2 extrusion widths. S · high.
 - **Bevel/mitre gears** **(done)** — `bevel_gear(z=16, mate=32, m=1.5, face=8, shaft=90, bore=5)`: virtual spur profile (zv = z/cos δ)
   swept to the apex (Tredgold back cone). Checks: tan δ1 = sinΣ/(z2/z1+cosΣ), face ≤ min(R/3, 10m), undercut on zv, apexes
@@ -69,35 +85,35 @@ Existing joints + gear/belt/rack/lead-screw/linear couplings. Fixed non-parallel
 - **Worm + wheel** **(done: non-throated wheel)** — `worm(m=1.5, starts=1, d=16, length=30, pa=25)`, `worm_wheel(z=30, m=1.5, starts=1, worm_d=16)`.
   Ratio z/starts, tan γ = starts·m/d, η = (cos αn − μ tanγ)/(cos αn + μ cotγ), self-locking γ < atan(μ_min) (μ=0.15 →
   γ < 8.5°) [R9]. A non-throated wheel (helical spur, helix γ) prints support-free; keep throated wheels for SLS/resin. M · high.
-- **Crossed helical** — `crossed_helical(z1=12, z2=24, mn=1.25, helix1=45, shaft=90)`: β1+β2 = Σ,
+- **Crossed helical** **(done)** — `crossed_helical(z1=12, z2=24, mn=1.25, helix1=45, shaft=90)`: β1+β2 = Σ,
   a = mn/2·(z1/cosβ1 + z2/cosβ2), ratio z2/z1 (not the diameter ratio). Reuses `helix=`. S · med.
-- **Cycloidal drive** — `cycloid_drive(pins=12, R=25, pin_d=5, e=1.2, out_pins=6, out_d=5, discs=2)` → disc (pins−1 lobes),
+- **Cycloidal drive** **(done as parts + `cycloid_pair`; no single-call builder or eccentric helper)** — `cycloid_drive(pins=12, R=25, pin_d=5, e=1.2, out_pins=6, out_d=5, discs=2)` → disc (pins−1 lobes),
   pin ring, eccentric, output plate. Kinematics: internal rolling + linear coupling disc↔output; ratio −(pins−1) [R10].
   Checks: e·pins/R < 1, pin radius < min profile curvature (no cusp), output hole = out_d + 2e + gap, two discs at 180°. M · high.
 - **Differentials** **(done: bevel, as an example)** — `differential(kind="spur"|"bevel", m=1.5, side=16, spider=10)`; q_L + q_R = 2·q_carrier. S · med-high.
-- **Linkage toolkit** — `fourbar(ground=40, crank=10, coupler=35, rocker=30, point=(20,8))`,
+- **Linkage toolkit** **(done; traces export to SVG/CSV, not glTF)** — `fourbar(ground=40, crank=10, coupler=35, rocker=30, point=(20,8))`,
   `linkage("chebyshev"|"hoeken"|"watt"|"peaucellier"|"jansen"|"klann"|"pantograph", scale=)` (Jansen's ratios [R11]).
   Checks: Grashof class (s+l ≤ p+q), transmission angle ≥ 40–45° over the cycle, dead-centre/branch flips, coupler-curve
   trace to SVG/glTF [R12]. S–M · high.
-- **Slider-crank family** — Scotch yoke, Whitworth quick-return, toggle clamp; a straight slot = a hidden sliding block
+- **Slider-crank family** **(done: Scotch yoke, Whitworth, crank-slider, toggle clamp)** — Scotch yoke, Whitworth quick-return, toggle clamp; a straight slot = a hidden sliding block
   (revolute + slider). Toggle: 2–5° past dead centre against a hard stop, mechanical-advantage curve. S · med.
-- **Shaft and actuator interfaces** — `shaft(d=5, flats=1|2|"hex")`, `coupler(d1=5, d2=8, kind="clamp"|"oldham"|"beam")`,
+- **Shaft and actuator interfaces** **(done; beam coupler not built)** — `shaft(d=5, flats=1|2|"hex")`, `coupler(d1=5, d2=8, kind="clamp"|"oldham"|"beam")`,
   `motor_mount("nema17"|"28byj48"|"n20"|"sg90")`, `crank_handle()`. Table-driven with provenance (the sculta-print no-guess
   rule); Oldham = two crossed sliders. S · high.
-- **Bearings and bushings** — `bearing_seat("608"|"623"|"625"|"688"|"6800"|"lm8uu", fit="press"|"slip", ribs=3)`,
+- **Bearings and bushings** **(done; no PV check)** — `bearing_seat("608"|"623"|"625"|"688"|"6800"|"lm8uu", fit="press"|"slip", ribs=3)`,
   `bushing(d=8, gap=0.2)`. Checks: wall ≥ 2 mm, shoulder on the race that turns with the part, plain-bushing PV. Reuse
   `sculta-cad` fits. S · high.
 - **Threads and screw pairs** **(done: `screw_rod`, `screw_nut`, trapezoid flank)** — `screw(profile="tr"|"acme"|"buttress"|"print45", d=10, pitch=2, starts=1, length=40)`,
   `nut(screw, gap=0.25)`. Checks: λ = atan(L/(π·dm)), self-locking λ < atan(μ_min/cos(α/2)) (Tr10×2 λ≈4° locks; Tr8×8
   λ≈20° backdrives), efficiency, pitch ≥ 1.5 mm FDM. Share the profile with sculta-print `thread_printable()`. S–M · high.
-- **Chain and sprocket** — `sprocket(z=15, chain="04C"|"25"|"pip10")`, `chain(sp1, sp2)`: D = p/sin(180°/z), chordal ripple
+- **Chain and sprocket** **(done; no print-in-place chain)** — `sprocket(z=15, chain="04C"|"25"|"pip10")`, `chain(sp1, sp2)`: D = p/sin(180°/z), chordal ripple
   1 − cos(180°/z) (warn > ~2%), length in even pitches [R13]; a printed print-in-place chain needs pitch ≥ ~10 mm. Coupling =
   the existing belt. M · med.
-- **More belt profiles** — `pulley(belt="gt3"|"htd3m"|"htd5m"|"t2.5"|"t5"|"mxl", z=20)`, table-driven (ISO 13050 curvilinear,
+- **More belt profiles** **(done)** — `pulley(belt="gt3"|"htd3m"|"htd5m"|"t2.5"|"t5"|"mxl", z=20)`, table-driven (ISO 13050 curvilinear,
   ISO 17396 trapezoidal) [R14]; check ≥ 6 teeth in mesh. S · med.
-- **Flexure presets** — `flex_parallel(l=30, t=0.8, double=true)`, `let_joint()`, `cafp()` built from the existing
+- **Flexure presets** **(parallel and folded stages done; LET, CAFP, buckling not)** — `flex_parallel(l=30, t=0.8, double=true)`, `let_joint()`, `cafp()` built from the existing
   pseudo-rigid-body flexure (γ = 0.85, Kθ = 2.65 [R15]); checks: parasitic shift, strain, buckling of compressed blades. S–M · med.
-- **Marble-machine kit** — `marble_track(path=[...], ball=16, wall=1.6)` (upward-open U-channel, support-free),
+- **Marble-machine kit** **(done: track, Archimedes screw, funnel; no stair lift)** — `marble_track(path=[...], ball=16, wall=1.6)` (upward-open U-channel, support-free),
   `archimedes_screw(d=40, pitch=24, length=120, ball=16)` (lead-screw coupling: lift = pitch/rev), `stair_lift(steps=6)`,
   funnels. Checks: 1–2 mm ball clearance, slope ≥ 3° (rule of thumb), swept ball-vs-mover clearance. M · high.
 
@@ -113,18 +129,18 @@ Existing joints + gear/belt/rack/lead-screw/linear couplings. Fixed non-parallel
 - **Geneva** **(done)** — `geneva(slots=4, c=40, pin_d=5, gap=0.3)` → driver + locking disc + wheel. a = c·sin(π/n), b = c·cos(π/n),
   drive arc 180° − 360°/n, tan φ = λ sinθ/(1 − λ cosθ), λ = sin(π/n); n = 4–12; checks: tangential entry, locking-arc gap,
   peak wheel acceleration [R17]. C1 (+C4). M · high.
-- **Intermittent and counter gears** — `mutilated_gear(z=20, teeth=0..4, lock=true)`, `counter_wheel(digits=10)`
+- **Intermittent and counter gears** **(not yet: a dwell-then-move table alone lets the first tooth cut into the still wheel; needs shortened end teeth and locking arcs)** — `mutilated_gear(z=20, teeth=0..4, lock=true)`, `counter_wheel(digits=10)`
   (odometer carry): piecewise C1 + C4. M · med.
-- **Curved slot / heart-cam push-push latch** — `slot_follow(path=...)`, `push_latch(travel=3)`: C2 point-on-curve (+C4 track
+- **Curved slot / heart-cam push-push latch** **(slots done: straight, polyline, arc; latch track switching not)** — `slot_follow(path=...)`, `push_latch(travel=3)`: C2 point-on-curve (+C4 track
   switching). M · med.
 - **Non-circular gears** — `noncircular_pair(law=..., a=40, z=24)`: pitch curves r1+r2 = a, φ' = r1/r2; teeth by simulated
   hobbing (boolean envelope of a rack sweep). C1. L · med.
 
 **C3 spatial joints**
 
-- **Ball-and-socket (print-in-place)** **(joint done; the socket part is not)** — `ball_joint(d=10, neck=5, cone=35, gap=0.35, retain=0.15)`; checks: cone limit
+- **Ball-and-socket (print-in-place)** **(done)** — `ball_joint(d=10, neck=5, cone=35, gap=0.35, retain=0.15)`; checks: cone limit
   (neck vs rim), lip past the equator, swept clearance over the cone, socket overhang ≤ 45° with the ball axis vertical. M · high.
-- **Universal / double-Cardan** **(joint done; the cross is modelled by hand)** — `ujoint(shaft=6, angle_max=30, pins="cone45")`, `double_cardan(...)`. Fixed axes can use C1:
+- **Universal / double-Cardan** **(done: cross and yokes print flat; no double-Cardan)** — `ujoint(shaft=6, angle_max=30, pins="cone45")`, `double_cardan(...)`. Fixed axes can use C1:
   tan θ2 = tan θ1/cos β, ripple ω2/ω1 = cos β/(1 − sin²β cos²θ1) [R18]; checks: equal angles + yoke phasing for constant
   velocity, β ≲ 30°. M · med-high.
 - **Non-parallel rolling constraint** **(done)** — infer bevel/worm/crossed-helical ratios from face tags; bevel epicyclics
@@ -133,12 +149,12 @@ Existing joints + gear/belt/rack/lead-screw/linear couplings. Fixed non-parallel
 
 **C4 intermittent / one-way (hybrid state)**
 
-- **Ratchet and pawl** **(motion done as `one_way`; pawl geometry not yet)** — `ratchet(teeth=24, r=20, h=6)`, `pawl(ratchet, pivot="auto", spring="flex", n=2)` with a built-in
+- **Ratchet and pawl** **(done)** — `ratchet(teeth=24, r=20, h=6)`, `pawl(ratchet, pivot="auto", spring="flex", n=2)` with a built-in
   print-in-place flexure spring. Checks: tooth-face normal passes between wheel centre and pawl pivot for a pushing pawl [R19],
   resolution = pitch/n_pawls, spring strain, tip shear. M · high.
 - **Freewheel (roller/sprag)** — `freewheel(od=30, rollers=6, roller_d=4, wedge=6)`: wedge 4–8°, tan(α/2) < μ_min [R20];
   steel-dowel rollers. M · med.
-- **Dog clutch / shift fork** — `dog_clutch(teeth=6, travel=4)`: coupling active only inside a slider window; engagement
+- **Dog clutch / shift fork** **(done as `engage` windows; dog count not modelled)** — `dog_clutch(teeth=6, travel=4)`: coupling active only inside a slider window; engagement
   chamfers. M · med.
 - **Escapement** — `escape_wheel(z=30)`, `anchor(span=7.5, kind="graham"|"recoil")`, pendulum T = 2π√(L/g); lock/drop/impulse
   angles. C4+C2. L · med.
@@ -148,12 +164,12 @@ Existing joints + gear/belt/rack/lead-screw/linear couplings. Fixed non-parallel
 - **Springs** **(done: spiral and zigzag)** — `spring_spiral(r_in=4, r_out=20, turns=4, t=0.8, w=6)` (M = E·w·t³·θ/(12L), σ = 6M/(w·t²)),
   `spring_zigzag(...)`, `spring_helix(d=20, wire=2, pitch=6, n=5)`; strain vs the repeated-load limit, PLA creep warning.
   Formulas need no solver; preload curves need C5. M · high.
-- **Snap fits** — `snap_hook(l=12, t=1.6, w=6, undercut=0.8, lead=30, ret=90)`: y = 0.67·ε·l²/t, P = w·t²·E·ε/(6l),
+- **Snap fits** **(done)** — `snap_hook(l=12, t=1.6, w=6, undercut=0.8, lead=30, ret=90)`: y = 0.67·ε·l²/t, P = w·t²·E·ε/(6l),
   W = P(μ+tanα)/(1−μ tanα) [R21]; avoid Z-built hooks [R5]. Geometry shared with sculta-print `snap_fit()`. S · high.
-- **Detents and indexers** — `detent(n=12, r=15, depth=0.6, arm=flex(l=12, t=1))`: holding/slip torque curve. M · med.
-- **Bistable switch** — `bistable(l=40, h=3, t=0.8, w=6)` double cosine beam clamped at its centre: bistable only if
+- **Detents and indexers** **(done: holding and slip torque at the peak)** — `detent(n=12, r=15, depth=0.6, arm=flex(l=12, t=1))`: holding/slip torque curve. M · med.
+- **Bistable switch** **(done; snap-force constant unverified)** — `bistable(l=40, h=3, t=0.8, w=6)` double cosine beam clamped at its centre: bistable only if
   h/t ≥ 2.31 [R22]; snap force from Qiu's closed form; strain at snap-through. L · med-high.
-- **Torque / mechanical-advantage reports** **(done: effort from stored energy; no external loads yet)** for every
+- **Torque / mechanical-advantage reports** **(done, with gravity, forces and `advantage`)** for every
   mechanism (virtual work, drive multiplier). M · high.
 
 ### Later / research
@@ -172,8 +188,10 @@ profile and the motion cannot drift apart; Geneva in closed form); C3 as ball (r
 cylindrical joints with their loop residuals, plus crossed rolling; C4 as a one-way coupling whose state rides in the
 per-coupling refs, and hard stops applied while settling; C5 as soft residuals `√k·δ` minimised in the constraint
 tangent space (a KKT step with line search, then re-projection), effort by differentiating the stored energy along the
-drive. Still open: event bisection and an event timeline (C4), contact (C2), gravity and applied loads, Lagrange
-multipliers as drive torque, and snap-through continuation (C5).
+drive. Second round: gravity and applied loads in the potential (C5), pin-in-slot contact on straight, polyline and
+arc slots (C2, limited), `engage` windows and an event timeline located by bisection (C4). Still open: general
+curve–curve contact and lift-off (C2), mode switching beyond one-way and engage (C4), Lagrange multipliers as drive
+torque, friction, and snap-through continuation (C5).
 
 - **C1 – Function coupling `q_j = f(q_i)`** (S–M). Residual `r = q_j − f(unwrap(q_i)) − k·Δ` with Jacobian row `[−f′(q_i), 1]`;
   `k` counts cycles for outputs that keep advancing (Geneva gains 2π/n per driver turn). `f` is one shared `Law` object used by

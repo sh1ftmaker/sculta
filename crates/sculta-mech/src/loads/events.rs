@@ -409,7 +409,6 @@ fn describe(m: &Mechanism, w: &Watch, from: i8, to: i8) -> (String, String, Stri
 
 /// Find the events of `run`, each located to a small fraction of a frame step.
 pub fn find(m: &Mechanism, run: &Run) -> Vec<Event> {
-
     let ws = watches(m);
     let n = run.frames.len().min(run.refs.len());
     if ws.is_empty() || n < 2 {

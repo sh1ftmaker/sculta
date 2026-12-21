@@ -123,7 +123,9 @@ fn builder(scene: &mut Scene, fname: &str, args: &ExtArgs) -> Result<ExtVal, Str
         .chars()
         .next()
         .is_some_and(|c| c.is_ascii_alphabetic())
-        && prefix.chars().all(|c| c.is_ascii_alphanumeric() || c == '_');
+        && prefix
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '_');
     if !valid {
         return Err(format!(
             "name '{prefix}' must start with a letter and use letters, digits and _ (it prefixes the part names)"
@@ -165,7 +167,11 @@ fn builder(scene: &mut Scene, fname: &str, args: &ExtArgs) -> Result<ExtVal, Str
             [r.x, r.y, r.z]
         }
     };
-    let at = args.get(99, &["at"]).map(vec3).transpose()?.unwrap_or(Vec3::ZERO);
+    let at = args
+        .get(99, &["at"])
+        .map(vec3)
+        .transpose()?
+        .unwrap_or(Vec3::ZERO);
     let opt = Options {
         prefix: prefix.clone(),
         base: flag(args, &["base"], true)?,
