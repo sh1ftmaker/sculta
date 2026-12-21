@@ -111,7 +111,7 @@ fn shaft_spigot_bears_on_the_inner_ring_only() {
     // Collar: between the shaft abutment minimum (10) and the inner ring land less clearance.
     let collar = 2.0 * max(&radii(pin, -2.01, -0.01));
     assert!(
-        collar >= 10.0 - 1e-6 && collar <= 12.15 - 0.6 + 1e-6,
+        (10.0 - 1e-6..=12.15 - 0.6 + 1e-6).contains(&collar),
         "collar Ø{collar}"
     );
 }
@@ -217,7 +217,8 @@ fn sg90_without_published_holes_asks_for_them() {
     );
     let s = script("units(\"mm\")\nm = motor_mount(\"sg90\", t=3, holes=[(14, 0), (-14, 0)])\n");
     let m = part(&s, "m");
-    assert!(has_hole(m, 14.0, 0.0, 1.45), "custom hole");
+    // SG90 tab screws are M2: self-tapping into the ISO tap-drill size, 1.6.
+    assert!(has_hole(m, 14.0, 0.0, 0.8), "custom hole");
 }
 
 #[test]

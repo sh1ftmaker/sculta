@@ -112,9 +112,14 @@ pub fn report(m: &Mechanism) -> Vec<String> {
             bought.push(format!("{} bearing", b.label));
         }
     }
+    // A stand-in bearing drawn in a seat is the same bearing: count it once.
+    let mut claimed = vec![false; bought.len()];
     for b in &m.bodies {
         if let Some(what) = vitamin_of(&b.mesh) {
-            bought.push(what);
+            match (0..claimed.len()).find(|&i| !claimed[i] && bought[i] == what) {
+                Some(i) => claimed[i] = true,
+                None => bought.push(what),
+            }
         }
     }
     if !bought.is_empty() {

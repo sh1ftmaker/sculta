@@ -164,6 +164,17 @@ pub mod m3 {
     pub const HEAD: f64 = 5.5;
 }
 
+/// Holes for the M2 screws of servo tabs, from the same tables as M3: clearance 2.4 (ISO 273
+/// normal) and tap drill 1.6 in sculta-cad's fastener table (crates/sculta-cad/src/fits.rs);
+/// heat-set insert pilot 3.2, blind depth 4.0 from sculta-print's `M2` insert entry
+/// (crates/sculta-print/src/profiles.rs).
+pub mod m2 {
+    pub const CLEARANCE: f64 = 2.4;
+    pub const TAP: f64 = 1.6;
+    pub const INSERT: f64 = 3.2;
+    pub const INSERT_DEPTH: f64 = 4.0;
+}
+
 /// ISO 273 coarse-series clearance hole for M1.6 (printed holes shrink, so the coarse series).
 pub const M1_6_CLEARANCE: f64 = 2.0;
 
@@ -281,7 +292,7 @@ pub const MOTORS: &[Motor] = &[
         boss_h: 0.0,
         holes: &[],
         ear_holes: true,
-        screw: "M2 self-tapping",
+        screw: "M2",
         thread_depth: 0.0,
         body_c: (0.0, 0.0),
         body: (22.7, 12.2),

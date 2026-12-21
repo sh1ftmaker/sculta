@@ -59,23 +59,40 @@ fn rounded_rect(cx: f64, cy: f64, w: f64, h: f64, r: f64) -> Vec<(f64, f64)> {
     pts
 }
 
-/// Screw hole diameter (mm) in the plate and a description for the notes.
-fn screw_hole(m: &Motor, screws: &str) -> Result<(f64, String), String> {
+/// Screw hole diameter (mm) in the plate, the blind depth for inserts (0 for through holes)
+/// and a description for the notes.
+fn screw_hole(m: &Motor, screws: &str) -> Result<(f64, f64, String), String> {
     if !m.ear_holes {
         // The motor's own holes are tapped: the plate needs clearance holes.
         return Ok(if m.screw == "M1.6" {
             (
                 tables::M1_6_CLEARANCE,
+                0.0,
                 "M1.6 clearance (ISO 273 coarse)".into(),
             )
         } else {
-            (tables::m3::CLEARANCE, "M3 clearance".into())
+            (tables::m3::CLEARANCE, 0.0, "M3 clearance".into())
         });
     }
+    let m2 = m.screw == "M2";
+    let pick = |a3: f64, a2: f64| if m2 { a2 } else { a3 };
+    let size = if m2 { "M2" } else { "M3" };
     match screws {
-        "tap" | "self_tap" | "selftap" => Ok((tables::m3::SELF_TAP, "M3 self-tapping".into())),
-        "insert" | "heat_set" => Ok((tables::m3::INSERT, "M3 heat-set insert".into())),
-        "clearance" | "through" => Ok((tables::m3::CLEARANCE, "M3 clearance (add nuts)".into())),
+        "tap" | "self_tap" | "selftap" => Ok((
+            pick(tables::m3::SELF_TAP, tables::m2::TAP),
+            0.0,
+            format!("{size} self-tapping"),
+        )),
+        "insert" | "heat_set" => Ok((
+            pick(tables::m3::INSERT, tables::m2::INSERT),
+            pick(tables::m3::INSERT_DEPTH, tables::m2::INSERT_DEPTH),
+            format!("{size} heat-set insert"),
+        )),
+        "clearance" | "through" => Ok((
+            pick(tables::m3::CLEARANCE, tables::m2::CLEARANCE),
+            0.0,
+            format!("{size} clearance (add nuts)"),
+        )),
         other => Err(format!(
             "screws must be \"tap\", \"insert\" or \"clearance\" (got \"{other}\")"
         )),
@@ -92,7 +109,7 @@ pub fn motor_mount(p: &MountSpec, op_id: u32) -> Result<(PolyMesh, Vec<String>),
     if t * (1.0 / s) < 1.6 {
         return Err("plate thickness t must be at least 1.6 mm".into());
     }
-    let (hole_mm, hole_kind) = screw_hole(m, &p.screws)?;
+    let (hole_mm, insert_depth, hole_kind) = screw_hole(m, &p.screws)?;
     let centres: Vec<(f64, f64)> = match &p.holes {
         Some(h) => h.clone(),
         None => m.holes.to_vec(),
@@ -174,7 +191,7 @@ pub fn motor_mount(p: &MountSpec, op_id: u32) -> Result<(PolyMesh, Vec<String>),
         // Blind insert holes from the top, so the insert's melt stays in the plate.
         for &(x, y) in &centres {
             let r = 0.5 * hole_mm * s;
-            let depth = (tables::m3::INSERT_DEPTH * s).min(t - 0.8 * s);
+            let depth = (insert_depth * s).min(t - 0.8 * s);
             let c: Vec<(f64, f64)> = hole_outline(r, None, 24)
                 .into_iter()
                 .map(|(u, v)| (u + x * s, v + y * s))
@@ -182,13 +199,13 @@ pub fn motor_mount(p: &MountSpec, op_id: u32) -> Result<(PolyMesh, Vec<String>),
             let cutter = make_extrude_2d(&c, t - depth, t + 1.0 * s, op_id)?;
             plate = boolean_op(&plate, &cutter, BoolOp::Difference, None, op_id)?;
         }
-        if t < (tables::m3::INSERT_DEPTH + 0.8) * s {
+        if t < (insert_depth + 0.8) * s {
             notes.push(format!(
-                "{} plate is {} mm thick; M3 heat-set inserts want {} mm: thicken it to t >= {} mm",
+                "{} plate is {} mm thick; {hole_kind}s want {} mm deep holes: thicken it to t >= {} mm",
                 m.label,
                 fmt(t / s),
-                fmt(tables::m3::INSERT_DEPTH),
-                fmt(tables::m3::INSERT_DEPTH + 0.8)
+                fmt(insert_depth),
+                fmt(insert_depth + 0.8)
             ));
         }
     }
@@ -196,7 +213,7 @@ pub fn motor_mount(p: &MountSpec, op_id: u32) -> Result<(PolyMesh, Vec<String>),
         let tm = t / s;
         let depth = m.thread_depth;
         let len = if m.ear_holes {
-            "through the motor's ears into the plate".to_string()
+            "through the motor's mounting tabs into the plate".to_string()
         } else if depth > 0.0 {
             // Engage at least 2.5 mm, and no deeper than the motor's threads.
             match screw_length(tm + 2.5, tm + depth) {
@@ -232,6 +249,8 @@ pub fn motor_mount(p: &MountSpec, op_id: u32) -> Result<(PolyMesh, Vec<String>),
 
 /// A stand-in motor body (not printed), so renders and clearance checks see the motor.
 pub fn motor_body(m: &Motor, shaft: bool, s: f64, op_id: u32) -> Result<PolyMesh, String> {
+    // Only published outline dimensions are drawn: no corner radii, and no 28BYJ-48 ears or
+    // SG90 tabs (their thickness and outline are not in the makers' drawings).
     let (bw, bh) = m.body;
     let (cx, cy) = m.body_c;
     let depth = m.body_depth * s;
@@ -246,42 +265,15 @@ pub fn motor_body(m: &Motor, shaft: bool, s: f64, op_id: u32) -> Result<PolyMesh
         b.translate(sculta_core::math::Vec3::new(cx * s, cy * s, 0.0));
         b
     } else {
-        let r = if m.id == "nema17" { 4.0 } else { 0.8 };
-        make_extrude_2d(
-            &rounded_rect(cx * s, cy * s, bw * s, bh * s, r * s),
-            -depth,
-            0.0,
-            op_id,
-        )?
+        let top = if m.id == "sg90" {
+            tables::SG90_ABOVE_TABS * s
+        } else {
+            0.0
+        };
+        make_extrude_2d(&rect(cx * s, cy * s, bw * s, bh * s), -depth, top, op_id)?
     };
-    if m.id == "28byj48" {
-        // Ears with the screw holes.
-        let ears = rounded_rect(cx * s, cy * s, 42.0 * s, 7.0 * s, 3.5 * s);
-        let holes: Vec<Vec<(f64, f64)>> = m
-            .holes
-            .iter()
-            .map(|&(x, y)| {
-                hole_outline(2.1 * s, None, 20)
-                    .into_iter()
-                    .map(|(u, v)| (u + x * s, v + y * s))
-                    .collect()
-            })
-            .collect();
-        let e = make_extrude_2d_with_holes(&ears, &holes, -s, -0.01 * s, op_id)?;
-        body = boolean_op(&body, &e, BoolOp::Union, None, op_id)?;
-    }
     if m.id == "sg90" {
-        // Tabs at the plate level and the case above them.
-        let tabs = rect(cx * s, cy * s, tables::SG90_TABS * s, bh * s);
-        let tab = make_extrude_2d(&tabs, 0.0, 2.5 * s, op_id)?;
-        body = boolean_op(&body, &tab, BoolOp::Union, None, op_id)?;
-        let top = make_extrude_2d(
-            &rect(cx * s, cy * s, bw * s, bh * s),
-            1.0 * s,
-            tables::SG90_ABOVE_TABS * s,
-            op_id,
-        )?;
-        body = boolean_op(&body, &top, BoolOp::Union, None, op_id)?;
+        // The output shaft position is not published either: nothing more to draw.
     } else if m.boss_d > 0.0 {
         // Pilot boss as a ring, so a separate shaft part can turn inside it.
         let ro = 0.5 * m.boss_d * s;

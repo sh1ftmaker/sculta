@@ -280,21 +280,10 @@ impl FoundSeat {
     }
 }
 
-/// A stand-in bearing (bought part): outer and inner rings with the shields between them,
-/// centred on the origin, axis Z.
+/// A stand-in bearing (bought part): a plain ring d x D x B, centred on the origin, axis Z.
 pub fn bearing_dummy(b: &Bearing, s: f64, op_id: u32) -> Result<PolyMesh, String> {
     let (ro, ri, h) = (0.5 * b.od * s, 0.5 * b.d * s, 0.5 * b.b * s);
-    let c = (0.3 * s).min(0.1 * (ro - ri));
-    let prof = vec![
-        (ri + c, -h),
-        (ro - c, -h),
-        (ro, -h + c),
-        (ro, h - c),
-        (ro - c, h),
-        (ri + c, h),
-        (ri, h - c),
-        (ri, -h + c),
-    ];
+    let prof = vec![(ri, -h), (ro, -h), (ro, h), (ri, h)];
     let mut m = make_revolve(&prof, 64, op_id)?;
     super::util::vitamin(&mut m, &format!("{} bearing", b.label));
     Ok(m)
