@@ -247,6 +247,33 @@ fn filmstrip_renders() {
     assert_eq!(&png[1..4], b"PNG");
 }
 
+/// `actl` frame count and the number of `fcTL` chunks of an animated PNG.
+fn apng_frames(png: &[u8]) -> (u32, usize) {
+    let (mut i, mut actl, mut fctl) = (8, 0, 0);
+    while i + 12 <= png.len() {
+        let word = |k: usize| u32::from_be_bytes([png[k], png[k + 1], png[k + 2], png[k + 3]]);
+        let n = word(i) as usize;
+        match &png[i + 4..i + 8] {
+            b"acTL" => actl = word(i + 8),
+            b"fcTL" => fctl += 1,
+            _ => {}
+        }
+        i += 12 + n;
+    }
+    (actl, fctl)
+}
+
+#[test]
+fn animation_loops_full_turns_and_swings_partial_ones() {
+    // The planetary sun turns once, but the carrier doesn't come back: forward and back.
+    let png = example("planetary").animation_png(12, 2.0, "top", 160).expect("apng");
+    assert_eq!(&png[1..4], b"PNG");
+    assert_eq!(apng_frames(&png), (12, 12));
+    // A full-turn four-bar ends where it starts: every frame is a new pose.
+    let png = example("fourbar").animation_png(9, 1.0, "iso", 160).expect("apng");
+    assert_eq!(apng_frames(&png), (9, 9));
+}
+
 fn joint<'a>(
     rep: &'a sculta_mech::analysis::Report,
     name: &str,

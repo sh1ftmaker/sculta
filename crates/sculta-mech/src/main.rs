@@ -7,6 +7,7 @@ use std::process::ExitCode;
 const USAGE: &str = "usage:
   sculta-mech check <script.sculta> [--samples N] [--json]
   sculta-mech export <script.sculta> -o <out.glb|out.png|out.3mf|out.stl|out.obj> [--frames N] [--seconds S] [--poses K] [--view iso] [--size PX] [--static]
+  sculta-mech export <script.sculta> -o <out.png> --frames N [--seconds S] [--view iso] [--size PX]   looping animated PNG
   sculta-mech export <script.sculta> -o <path.svg|path.csv> [--samples N]   paths of trace(...) points
   sculta-mech spec";
 
@@ -137,7 +138,10 @@ fn run(o: &Opts) -> Result<u8, String> {
                     eprintln!("{} keyed poses", run.frames.len());
                     b
                 }
-                "png" => s.filmstrip_png(o.poses, &o.view, o.size)?,
+                "png" => match o.frames {
+                    Some(n) => s.animation_png(n, o.seconds.unwrap_or(3.0), &o.view, o.size)?,
+                    None => s.filmstrip_png(o.poses, &o.view, o.size)?,
+                },
                 "svg" | "csv" => sculta_mech::linkages::trace_file(&s, &ext, o.samples)?,
                 "glb" | "3mf" | "stl" | "obj" | "step" | "stp" => {
                     let (scene, warnings) = s.print_scene()?;

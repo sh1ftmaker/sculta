@@ -291,73 +291,11 @@ impl Session {
                 .map(|i| (i * (run.frames.len() - 1)) / (poses - 1))
                 .collect()
         };
-        let els = self.elements()?;
-        let sv = m.spring_values_along(run.frames.iter().map(|f| f.q.as_slice()));
-        let mut statics: Vec<PolyMesh> = self
-            .scene
-            .placed_nodes()
-            .filter(|n| m.bodies.iter().all(|b| b.name != n.name))
-            .map(|n| n.world_mesh().into_owned())
-            .collect();
-        statics.extend(self.belt_meshes(m, &run).into_iter().map(|(_, mesh)| mesh));
-        let pose_mesh = |k: usize| -> PolyMesh {
-            let (t, st) = Self::pose_tracks(m, &els, &run.frames[k].q, &sv[k]);
-            let mut acc = PolyMesh::new();
-            for (b, body) in m.bodies.iter().enumerate() {
-                acc.append_mesh(&transformed(&body.mesh, &t[b]));
-            }
-            for (el, poses) in els.iter().zip(&st) {
-                for (mesh, p) in el.pieces.iter().zip(poses) {
-                    acc.append_mesh(&transformed(mesh, p));
-                }
-            }
-            for s in &statics {
-                acc.append_mesh(s);
-            }
-            acc
-        };
-        let meshes: Vec<PolyMesh> = picks.iter().map(|&k| pose_mesh(k)).collect();
-        let (fwd, up) = match view {
-            "front" => (Vec3::new(0.0, 1.0, 0.0), Vec3::Z),
-            "back" => (Vec3::new(0.0, -1.0, 0.0), Vec3::Z),
-            "right" => (Vec3::new(-1.0, 0.0, 0.0), Vec3::Z),
-            "left" => (Vec3::new(1.0, 0.0, 0.0), Vec3::Z),
-            "top" => (Vec3::new(0.0, 0.0, -1.0), Vec3::Y),
-            "iso" | "" => (Vec3::new(-1.0, 1.0, -0.8).normalized(), Vec3::Z),
-            other => {
-                return Err(format!(
-                    "unknown view '{other}' (iso, front, back, left, right, top)"
-                ))
-            }
-        };
+        let meshes = self.pose_meshes(m, &run, &picks)?;
+        let (fwd, up) = view_axes(view)?;
         let right = fwd.cross(up).normalized();
         let cam_up = right.cross(fwd).normalized();
-        let mut bb = Aabb::empty();
-        for mesh in &meshes {
-            for p in &mesh.verts {
-                bb.include(*p);
-            }
-        }
-        if !bb.is_valid() {
-            return Err("nothing to render".into());
-        }
-        let (mut u0, mut u1, mut v0, mut v1) = (
-            f64::INFINITY,
-            f64::NEG_INFINITY,
-            f64::INFINITY,
-            f64::NEG_INFINITY,
-        );
-        for i in 0..8 {
-            let p = Vec3::new(
-                if i & 1 == 0 { bb.min.x } else { bb.max.x },
-                if i & 2 == 0 { bb.min.y } else { bb.max.y },
-                if i & 4 == 0 { bb.min.z } else { bb.max.z },
-            );
-            u0 = u0.min(p.dot(right));
-            u1 = u1.max(p.dot(right));
-            v0 = v0.min(p.dot(cam_up));
-            v1 = v1.max(p.dot(cam_up));
-        }
+        let (bb, [u0, u1, v0, v1]) = extent(&meshes, right, cam_up)?;
         let cw = (u1 - u0).max(1e-9) * 1.12;
         let ch = (v1 - v0).max(1e-9) * 1.12;
         let cols = match poses {
@@ -395,6 +333,134 @@ impl Session {
             fov_y_degrees: None,
         };
         render_camera_png_bytes(&grid, &cam)
+    }
+
+    /// The whole mechanism (moving bodies, compliant pieces, fixed parts and belts) at the given
+    /// frames of `run`.
+    fn pose_meshes(&self, m: &Mechanism, run: &Run, picks: &[usize]) -> Result<Vec<PolyMesh>, String> {
+        let els = self.elements()?;
+        let sv = m.spring_values_along(run.frames.iter().map(|f| f.q.as_slice()));
+        let mut statics: Vec<PolyMesh> = self
+            .scene
+            .placed_nodes()
+            .filter(|n| m.bodies.iter().all(|b| b.name != n.name))
+            .map(|n| n.world_mesh().into_owned())
+            .collect();
+        statics.extend(
+            self.belt_meshes(m, run)
+                .into_iter()
+                .map(|(_, mesh)| painted(&mesh, BELT)),
+        );
+        // Moving parts without a material of their own get filament colours, bought hardware
+        // steel, and flexing pieces the colour of the part they are printed with.
+        let mut moves = vec![false; m.bodies.len()];
+        for f in run.frames.iter().step_by(run.frames.len().div_ceil(16).max(1)) {
+            for (b, t) in m.transforms(&f.q).iter().enumerate() {
+                moves[b] |= !same_pose(t, &Rigid::IDENTITY, m.length_scale);
+            }
+        }
+        let mut next = 0;
+        let colour: Vec<[f32; 3]> = m
+            .bodies
+            .iter()
+            .zip(&moves)
+            .map(|(body, &moving)| {
+                if crate::hardware::vitamin_of(&body.mesh).is_some() {
+                    STEEL
+                } else if !moving {
+                    FRAME
+                } else {
+                    next += 1;
+                    FILAMENT[(next - 1) % FILAMENT.len()]
+                }
+            })
+            .collect();
+        let bodies: Vec<PolyMesh> = m
+            .bodies
+            .iter()
+            .zip(&colour)
+            .map(|(body, &c)| painted(&body.mesh, c))
+            .collect();
+        let pieces: Vec<Vec<PolyMesh>> = els
+            .iter()
+            .map(|el| {
+                let c = el.child.or(el.parent).map_or(FRAME, |b| colour[b]);
+                el.pieces.iter().map(|p| painted(p, c)).collect()
+            })
+            .collect();
+        let pose_mesh = |k: usize| -> PolyMesh {
+            let (t, st) = Self::pose_tracks(m, &els, &run.frames[k].q, &sv[k]);
+            let mut acc = PolyMesh::new();
+            for (b, body) in bodies.iter().enumerate() {
+                acc.append_mesh(&transformed(body, &t[b]));
+            }
+            for (meshes, poses) in pieces.iter().zip(&st) {
+                for (mesh, p) in meshes.iter().zip(poses) {
+                    acc.append_mesh(&transformed(mesh, p));
+                }
+            }
+            for s in &statics {
+                acc.append_mesh(s);
+            }
+            acc
+        };
+        Ok(picks.iter().map(|&k| pose_mesh(k)).collect())
+    }
+
+    /// An endlessly looping animated PNG of the drive's run, `frames` poses from one fixed camera,
+    /// the loop lasting `seconds`. A run that ends where it started (a full turn) loops; any other
+    /// plays forward and back.
+    pub fn animation_png(
+        &self,
+        frames: usize,
+        seconds: f64,
+        view: &str,
+        px: usize,
+    ) -> Result<Vec<u8>, String> {
+        let m = self.mech()?;
+        let frames = frames.clamp(2, 240);
+        let run = m.run(frames * 4);
+        if run.frames.is_empty() {
+            return Err("the mechanism cannot be assembled at the start of its drive".into());
+        }
+        let last = run.frames.len() - 1;
+        let (t0, t1) = (
+            m.transforms(&run.frames[0].q),
+            m.transforms(&run.frames[last].q),
+        );
+        let closed = t0.iter().zip(&t1).all(|(a, b)| same_pose(a, b, m.length_scale));
+        let unique = if closed { frames } else { frames / 2 + 1 };
+        let span = if closed { unique } else { unique - 1 };
+        let picks: Vec<usize> = (0..unique).map(|i| i * last / span.max(1)).collect();
+        let meshes = self.pose_meshes(m, &run, &picks)?;
+        let (fwd, up) = view_axes(view)?;
+        let right = fwd.cross(up).normalized();
+        let cam_up = right.cross(fwd).normalized();
+        let (bb, [u0, u1, v0, v1]) = extent(&meshes, right, cam_up)?;
+        let (cw, ch) = ((u1 - u0).max(1e-9) * 1.08, (v1 - v0).max(1e-9) * 1.08);
+        let width = px.clamp(16, 2048);
+        let height = ((width as f64 * ch / cw).round() as usize).clamp(16, 2048);
+        let scale = (width as f64 / cw).min(height as f64 / ch);
+        let centre = bb.center();
+        let cam = Camera {
+            eye: sub(centre, mul(fwd, 4.0 * (bb.size().len() + cw + ch))).to_array(),
+            target: centre.to_array(),
+            up: up.to_array(),
+            width,
+            height,
+            ortho_height: Some(height as f64 / scale),
+            fov_y_degrees: None,
+        };
+        let mut pngs = meshes
+            .iter()
+            .map(|mesh| render_camera_png_bytes(mesh, &cam))
+            .collect::<Result<Vec<_>, _>>()?;
+        if !closed {
+            let back: Vec<Vec<u8>> = pngs[1..pngs.len() - 1].iter().rev().cloned().collect();
+            pngs.extend(back);
+        }
+        let delay = (seconds.max(0.1) * 1000.0 / pngs.len() as f64).round() as u16;
+        crate::apng::assemble(&pngs, delay)
     }
 
     /// The modelled pose for printing: flexure webs unioned with the parts they join, so each
@@ -476,4 +542,89 @@ impl Session {
         }
         Ok((scene, warnings))
     }
+}
+
+/// Filament-like colours (display sRGB) for moving parts in renders.
+const FILAMENT: [[f32; 3]; 8] = [
+    [0.96, 0.52, 0.16],
+    [0.22, 0.48, 0.86],
+    [0.36, 0.72, 0.38],
+    [0.96, 0.78, 0.20],
+    [0.86, 0.28, 0.30],
+    [0.58, 0.42, 0.82],
+    [0.20, 0.70, 0.70],
+    [0.92, 0.48, 0.66],
+];
+const STEEL: [f32; 3] = [0.62, 0.64, 0.68];
+const BELT: [f32; 3] = [0.20, 0.20, 0.22];
+const FRAME: [f32; 3] = [0.80, 0.80, 0.78];
+
+/// Whether two placements match (rotation entries within 1e-6, translation within 1e-6 of the
+/// mechanism's size).
+fn same_pose(a: &Rigid, b: &Rigid, length_scale: f64) -> bool {
+    a.r.iter()
+        .flatten()
+        .zip(b.r.iter().flatten())
+        .all(|(x, y)| (x - y).abs() < 1e-6)
+        && (a.t - b.t).len() < 1e-6 * length_scale.max(1e-9)
+}
+
+/// `mesh` in a plain colour, unless it has a material of its own.
+fn painted(mesh: &PolyMesh, rgb: [f32; 3]) -> PolyMesh {
+    let mut out = mesh.clone();
+    if mesh.materials.iter().any(|m| m.name != "default") {
+        return out;
+    }
+    out.materials = vec![sculta_core::mesh::Material {
+        name: "mech".into(),
+        color: [rgb[0], rgb[1], rgb[2], 1.0],
+        ..Default::default()
+    }];
+    for f in &mut out.faces {
+        f.mat_id = 0;
+    }
+    out
+}
+
+/// Camera forward and up directions for a named view.
+fn view_axes(view: &str) -> Result<(Vec3, Vec3), String> {
+    Ok(match view {
+        "front" => (Vec3::new(0.0, 1.0, 0.0), Vec3::Z),
+        "back" => (Vec3::new(0.0, -1.0, 0.0), Vec3::Z),
+        "right" => (Vec3::new(-1.0, 0.0, 0.0), Vec3::Z),
+        "left" => (Vec3::new(1.0, 0.0, 0.0), Vec3::Z),
+        "top" => (Vec3::new(0.0, 0.0, -1.0), Vec3::Y),
+        "iso" | "" => (Vec3::new(-1.0, 1.0, -0.8).normalized(), Vec3::Z),
+        other => {
+            return Err(format!(
+                "unknown view '{other}' (iso, front, back, left, right, top)"
+            ))
+        }
+    })
+}
+
+/// Bounding box of all `meshes` and its extent `[u0, u1, v0, v1]` along the screen axes.
+fn extent(meshes: &[PolyMesh], right: Vec3, cam_up: Vec3) -> Result<(Aabb, [f64; 4]), String> {
+    let mut bb = Aabb::empty();
+    for mesh in meshes {
+        for p in &mesh.verts {
+            bb.include(*p);
+        }
+    }
+    if !bb.is_valid() {
+        return Err("nothing to render".into());
+    }
+    let mut e = [f64::INFINITY, f64::NEG_INFINITY, f64::INFINITY, f64::NEG_INFINITY];
+    for i in 0..8 {
+        let p = Vec3::new(
+            if i & 1 == 0 { bb.min.x } else { bb.max.x },
+            if i & 2 == 0 { bb.min.y } else { bb.max.y },
+            if i & 4 == 0 { bb.min.z } else { bb.max.z },
+        );
+        e[0] = e[0].min(p.dot(right));
+        e[1] = e[1].max(p.dot(right));
+        e[2] = e[2].min(p.dot(cam_up));
+        e[3] = e[3].max(p.dot(cam_up));
+    }
+    Ok((bb, e))
 }
