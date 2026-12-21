@@ -147,6 +147,8 @@ pub enum CouplingModel {
         offset: f64,
         b_angular: bool,
     },
+    /// A flexing follower held clear of a driver's profile (see `printed::click`).
+    Click(crate::printed::click::ClickModel),
 }
 
 #[derive(Debug, Clone)]
@@ -999,6 +1001,7 @@ impl Mechanism {
                     b_angular: jb.kind.is_angular(),
                 }
             }
+            CouplingKind::Click => return crate::printed::click::resolve(self, c, a_body, b_body),
         };
         Ok(Coupling {
             name: c.name.clone(),
@@ -1768,6 +1771,8 @@ impl Mechanism {
                 spin(nb, na, *ub, &tb, prev[1]),
                 0.0,
             ]
+        } else if let CouplingModel::Click(k) = c {
+            [k.input(t, prev[0]), 0.0, 0.0]
         } else {
             [0.0; 3]
         }
@@ -1890,6 +1895,7 @@ impl Mechanism {
                     let r = q[*vb] - ratio * q[*va] - offset;
                     out.push(if *b_angular { r * l } else { r });
                 }
+                CouplingModel::Click(k) => out.push(k.residual(q, &t, prev[0]) * l),
             }
         }
     }

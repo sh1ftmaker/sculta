@@ -371,6 +371,11 @@ pub fn analyse(m: &Mechanism, run: &Run, settings: &Settings) -> Report {
             CouplingModel::OneWay { ratio, .. } => {
                 format!("x{} forward only (holds when driven back)", fmt(*ratio))
             }
+            CouplingModel::Click(k) => {
+                notes.extend(c.notes.iter().cloned());
+                notes.extend(crate::printed::click::run_notes(m, c, run));
+                k.label(mm)
+            }
             CouplingModel::Linear { ratio, offset, .. } => match &c.kind {
                 CouplingKind::Rack { .. } => format!("{} per turn", fmt(ratio.abs() * 2.0 * PI)),
                 CouplingKind::Screw { .. } => {
@@ -577,7 +582,8 @@ pub fn analyse(m: &Mechanism, run: &Run, settings: &Settings) -> Report {
         + couplings
             .iter()
             .map(|c| c.notes.iter().filter(|n| n.starts_with("ERROR")).count())
-            .sum::<usize>();
+            .sum::<usize>()
+        + warnings.iter().filter(|w| w.starts_with("ERROR")).count();
     Report {
         unit: unit_name(mm).into(),
         bodies: n,
@@ -1324,7 +1330,11 @@ impl Report {
             ));
         }
         for w in &self.warnings {
-            o.push_str(&format!("  note: {w}\n"));
+            if w.starts_with("ERROR") {
+                o.push_str(&format!("  {w}\n"));
+            } else {
+                o.push_str(&format!("  note: {w}\n"));
+            }
         }
         o
     }

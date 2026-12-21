@@ -134,6 +134,9 @@ pub enum CouplingKind {
         ratio: f64,
         offset: f64,
     },
+    /// A flexing follower (pawl, detent arm, snap hook) that rides over a driver's profile: it
+    /// moves only as far as the driver pushes it (`a` = driver, `b` = follower).
+    Click,
 }
 
 impl CouplingKind {
@@ -147,6 +150,7 @@ impl CouplingKind {
             Self::OneWay { .. } => "one-way",
             Self::Screw { .. } => "screw",
             Self::Linear { .. } => "couple",
+            Self::Click => "click",
         }
     }
 }
