@@ -223,7 +223,9 @@ pub fn residuals(m: &Mechanism, q: &[f64], t: &[Rigid], refs: &AngleRefs, out: &
 }
 
 /// Engagement states after a solved step: engaged while the shifter is inside its window, with
-/// the offset taken when it entered.
+/// the offset b - ratio a taken where the shifter crossed into it. State `[engaged, offset, w]`:
+/// while disengaged, `offset` is the offset the pose would lock at and `w` the shifter's value,
+/// so the crossing can be interpolated between two poses.
 pub fn push_refs(m: &Mechanism, q: &[f64], prev: &AngleRefs, out: &mut AngleRefs) {
     let base = m.extras.ref_base;
     let rest = m.extras.rest_refs();
@@ -237,14 +239,29 @@ pub fn push_refs(m: &Mechanism, q: &[f64], prev: &AngleRefs, out: &mut AngleRefs
                 m.length_scale
             };
         let inside = e.lo - tol <= w && w <= e.hi + tol;
+        let here = q[e.vb] - e.ratio * q[e.va];
         out.push(if !inside {
-            [0.0, 0.0, 0.0]
+            [0.0, here, w]
         } else if p[0] > 0.5 {
-            p
+            [1.0, p[1], w]
         } else {
-            [1.0, q[e.vb] - e.ratio * q[e.va], 0.0]
+            let edge = if p[2] < e.lo { e.lo } else { e.hi };
+            let t = if (w - p[2]).abs() > 1e-15 {
+                ((edge - p[2]) / (w - p[2])).clamp(0.0, 1.0)
+            } else {
+                1.0
+            };
+            [1.0, p[1] + t * (here - p[1]), w]
         });
     }
+}
+
+/// Whether a step opened or closed an engagement window (the pose must then be solved again
+/// with the new state).
+pub fn engagement_changed(m: &Mechanism, a: &AngleRefs, b: &AngleRefs) -> bool {
+    let base = m.extras.ref_base;
+    (0..m.extras.engages.len())
+        .any(|k| a.get(base + k).map(|s| s[0] > 0.5) != b.get(base + k).map(|s| s[0] > 0.5))
 }
 
 /// Hard stops of a slot variable: the pin rests against the slot's ends.

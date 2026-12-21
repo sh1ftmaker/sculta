@@ -1969,6 +1969,7 @@ impl Mechanism {
                     }
                 }
             }
+            hold_idle_columns(&mut jtj, &mut jtr);
             let trace: f64 = (0..n).map(|i| jtj[i][i]).sum::<f64>().max(1e-30);
             let mut improved = false;
             for _ in 0..12 {
@@ -2025,6 +2026,24 @@ impl Mechanism {
         let jac = self.jacobian(&q, &refs, &cols, &r);
         let rank = matrix_rank(jac, 1e-6);
         (self.nvar.saturating_sub(rank), rank)
+    }
+}
+
+/// Variables the residuals do not depend on (a part spinning about a pin on its own axis) have a
+/// Jacobian column of rounding noise only; left in, the noise steers them hundreds of turns.
+/// Hold them: zero their row and column (a large diagonal) so the step leaves them where they are.
+fn hold_idle_columns(jtj: &mut [Vec<f64>], jtr: &mut [f64]) {
+    let n = jtr.len();
+    let big = (0..n).fold(0.0f64, |a, i| a.max(jtj[i][i]));
+    for i in 0..n {
+        if big > 0.0 && jtj[i][i] < 1e-14 * big {
+            for k in 0..n {
+                jtj[i][k] = 0.0;
+                jtj[k][i] = 0.0;
+            }
+            jtj[i][i] = big;
+            jtr[i] = 0.0;
+        }
     }
 }
 
@@ -2143,11 +2162,19 @@ impl Mechanism {
             trial[d.var] = *val;
         }
         // Linear warm start for coupled variables is left to the solver.
-        let res = self.solve(&mut trial, &free, refs);
+        let mut res = self.solve(&mut trial, &free, refs);
         if res.is_ok() {
             self.settle(&mut trial, &free, refs);
         }
-        let new_refs = self.coupling_refs(&trial, refs);
+        let mut new_refs = self.coupling_refs(&trial, refs);
+        if res.is_ok() && crate::loads::contact::engagement_changed(self, refs, &new_refs) {
+            // An engagement window opened or closed: solve the pose again in its new state.
+            res = self.solve(&mut trial, &free, &new_refs);
+            if res.is_ok() {
+                self.settle(&mut trial, &free, &new_refs);
+            }
+            new_refs = self.coupling_refs(&trial, &new_refs);
+        }
         let jump = self.max_angle_jump(refs, &new_refs);
         match res {
             Ok(r) if jump < 1.2 => {

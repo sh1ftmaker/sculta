@@ -271,19 +271,35 @@ pub fn drive_effort(
 ) -> Option<f64> {
     let d = &m.drives[drive];
     let angular = m.var_angular[d.var];
-    let h = dir * if angular { 2e-3 } else { 1e-3 * m.length_scale };
+    let step = if angular { 2e-3 } else { 1e-3 * m.length_scale };
     let from: Vec<f64> = m.drives.iter().map(|d| q[d.var]).collect();
-    let mut t1 = from.clone();
-    t1[drive] += h;
-    let mut t2 = from.clone();
-    t2[drive] += 2.0 * h;
     let v0 = total_energy(m, q, refs);
-    let (q1, r1) = m.move_drives(q, refs, &from, &t1)?;
-    let v1 = total_energy(m, &q1, &r1);
-    let (q2, r2) = m.move_drives(&q1, &r1, &t1, &t2)?;
-    let v2 = total_energy(m, &q2, &r2);
-    let f = (-3.0 * v0 + 4.0 * v1 - v2) / (2.0 * h);
-    Some(if angular { f } else { f / m.unit_mm })
+    // An engagement window opening or closing inside the step is a jump, not an effort: then
+    // look the other way.
+    for h in [dir * step, -dir * step] {
+        let mut t1 = from.clone();
+        t1[drive] += h;
+        let mut t2 = from.clone();
+        t2[drive] += 2.0 * h;
+        let Some((q1, r1)) = m.move_drives(q, refs, &from, &t1) else {
+            continue;
+        };
+        let Some((q2, r2)) = m.move_drives(&q1, &r1, &t1, &t2) else {
+            continue;
+        };
+        if !same_engagement(m, refs, &r2) {
+            continue;
+        }
+        let v1 = total_energy(m, &q1, &r1);
+        let v2 = total_energy(m, &q2, &r2);
+        let f = (-3.0 * v0 + 4.0 * v1 - v2) / (2.0 * h);
+        return Some(if angular { f } else { f / m.unit_mm });
+    }
+    None
+}
+
+fn same_engagement(m: &Mechanism, a: &AngleRefs, b: &AngleRefs) -> bool {
+    !contact::engagement_changed(m, a, b)
 }
 
 /// One point of a drive's effort curve.
@@ -332,4 +348,38 @@ pub fn effort_curve(m: &Mechanism, run: &Run, drive: usize) -> Vec<EffortPoint> 
         }
     }
     out
+}
+
+/// An undriven joint the loads keep moving: settling again from a pose of the run carries it on
+/// by more than a few degrees (or a few % of the mechanism's size). Checks every pose and returns
+/// the first: frame index, joint and how far it went on, in user units.
+pub fn runaway(m: &Mechanism, run: &Run) -> Option<(usize, usize, f64)> {
+    if !m.has_loads() {
+        return None;
+    }
+    let free = m.free_vars();
+    for (k, (f, r)) in run.frames.iter().zip(&run.refs).enumerate() {
+        let mut q = f.q.clone();
+        settle(m, &mut q, &free, r);
+        let mut worst: Option<(usize, f64, f64)> = None;
+        for &v in &free {
+            let j = m.var_joint[v];
+            if j == usize::MAX {
+                continue;
+            }
+            let d = q[v] - f.q[v];
+            let rel = if m.var_angular[v] {
+                d.abs() / 0.1
+            } else {
+                d.abs() / (0.05 * m.length_scale)
+            };
+            if rel > 1.0 && worst.is_none_or(|(_, w, _)| rel > w) {
+                worst = Some((j, rel, m.joints[j].to_user(d)));
+            }
+        }
+        if let Some((j, _, d)) = worst {
+            return Some((k, j, d));
+        }
+    }
+    None
 }

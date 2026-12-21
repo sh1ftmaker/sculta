@@ -349,6 +349,18 @@ pub fn analyse(m: &Mechanism, run: &Run) -> Analysis {
         }
     }
 
+    if let Some((k, j, d)) = crate::loads::statics::runaway(m, run) {
+        let jt = &m.joints[j];
+        issues += 1;
+        lines.push(format!(
+            "ERROR {} does not come to rest at {}: the loads keep moving it ({}{} further on a second try); give it a stop (range=), a spring or a drive",
+            jt.name,
+            drive_label(m, run.frames[k].s),
+            fmt(d),
+            jt.unit_label()
+        ));
+    }
+
     // Slots.
     let mut slots = Vec::new();
     for sl in &x.slots {
