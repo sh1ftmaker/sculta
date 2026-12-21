@@ -1,26 +1,60 @@
-# Motor pinion -> spur wheel -> GT2 belt -> pinion -> rack on a slide.
-# Two motor turns move the rack 1/3 of a pinion turn: 2*pi*12/3 = 25.1 mm.
+# Drive train: input pinion -> spur wheel -> GT2 belt -> pinion -> rack on a slide.
+# Two input turns move the rack 1/3 of a pinion turn: 2*pi*12/3 = 25.1 mm.
 # Pulley centres 59.66 apart close a standard 180 mm (90-tooth) GT2 loop.
+#
+# Print: PLA, 0.2 mm layers, no supports. Five parts, printed apart (gears keep the default
+#   backlash; everything turns on printed 5 mm pins with 0.35 mm clearance):
+#   frame  - plate on the bed (pins, standoff and rack guides are part of it).
+#   motor  - the input pinion: gear on the bed, hex knob up.
+#   wheel  - 36-tooth gear with the 20-tooth pulley on top: gear on the bed.
+#   output - 40-tooth pulley with the 16-tooth pinion on top: pulley on the bed.
+#   rk     - rack: flat, as modelled.
+# Hardware: one GT2 6 mm closed belt, 180 mm (90 teeth).
+# Assemble: drop motor and wheel on their pins, loop the belt over both pulleys while you drop
+#   the output on its standoff pin, and slide the rack into the guides from one end.
+# Motor instead of the knob: print the input as spur(12, m, 6, bore=1.5, dflat=1) for a 3 mm
+#   D shaft (N20 gear motor) and leave out its knob.
 units("mm")
 m = 1.5
-c = 59.66
+c = 59.66           # pulley centre distance (closes the 180 mm belt)
 cd1 = gear_cd(12, 36, m)
-motor = spur(12, m, 6, bore=1.5, dflat=1)
-wheel = spur(36, m, 6, bore=2.5, at=(cd1, 0, 0), rot=(0, 0, mesh_phase(12, 36, 0)))
-pul1 = pulley(20, h=7, bore=2.5, at=(cd1, 0, -9))
-pul2 = pulley(40, h=7, bore=2.5, at=(cd1, c, -9))
-pinion = spur(16, m, 6, bore=2.5, at=(cd1, c, -19), rot=(0, 0, tooth_phase(16, 270)))
-rk = rack(20, m, 6, at=(cd1 - 10*pi*m, c - 12, -19))
-# Slide under the rack: rack back sits 3.25m below its pitch line; leave 0.5 mm.
-frame = box(120, 20, 6, at=(cd1, c - 12 - 3.25*m - 10.5, -19))
+h = 6               # gear face width
+gap = 0.5           # running gap between stacked parts
+pin_r = 2.5         # printed pins: 5 mm
+fit = 0.35          # radial clearance of a part on its pin
+plate_t = 3
+zp = 2.9            # pulleys start here, just inside the gears below them
+zr = zp + 9 + gap + h/2     # rack and pinion level, above the 9 mm pulleys
+yr = c - 12         # rack pitch line (pinion pitch radius 12)
+
+motor = spur(12, m, h, bore=pin_r + fit)
+  | add(cyl(7, 11, segs=6, z0=h/2 - 0.1))
+  | sub(cyl(pin_r + fit, 40))
+wheel = spur(36, m, h, bore=pin_r + fit, at=(cd1, 0, 0), rot=(0, 0, mesh_phase(12, 36, 0)))
+  | add(pulley(20, h=7, bore=pin_r + fit, at=(cd1, 0, zp)))
+output = pulley(40, h=7, bore=pin_r + fit, at=(cd1, c, zp))
+  | add(cyl(8, zr - h/2 - zp - 9 + 0.2, z0=zp + 8.9, at=(cd1, c, 0)))
+  | add(spur(16, m, h, bore=pin_r + fit, at=(cd1, c, zr), rot=(0, 0, tooth_phase(16, 270))))
+  | sub(cyl(pin_r + fit, 60, at=(cd1, c, 0)))
+rk = rack(20, m, h, at=(cd1 - 10*pi*m, yr, zr))
+
+# Frame: plate, three pins, a standoff under the output, and two rack guides clear of the belt.
+z_plate = -h/2 - gap
+yb = yr - 3.25*m        # back of the rack (3.25m below its pitch line)
+def guide(x0, x1) = box(x1 - x0, yr + m - yb + gap + 4, zr - h/2 - gap - z_plate, z0=z_plate, at=((x0 + x1)/2, (yb - 4 + yr + m + gap)/2, 0))
+  | add(box(x1 - x0, 4, zr + h/2 + 2 - z_plate, z0=z_plate, at=((x0 + x1)/2, yb - gap - 2, 0)))
+frame = box(115, 82, plate_t, z0=z_plate - plate_t, at=(27.5, 29, 0))
+  | add(cyl(pin_r, zp + 9 - z_plate - 1, z0=z_plate - 0.1, at=[(0, 0, 0), (cd1, 0, 0)]))
+  | add(cyl(7, zp - gap - z_plate + 0.1, z0=z_plate - 0.1, at=(cd1, c, 0)))
+  | add(cyl(pin_r, zr + h/2 - z_plate - 1, z0=z_plate - 0.1, at=(cd1, c, 0)))
+  | add(guide(-30, 15))
+  | add(guide(55, 85))
 
 revolute(motor, at=(0, 0, 0))
 revolute(wheel, at=(cd1, 0, 0))
-fixed(pul1, wheel)
-revolute(pul2, at=(cd1, c, 0))
-fixed(pinion, pul2)
+revolute(output, at=(cd1, c, 0))
 slider(rk, frame, axis="x", range=(-40, 40))
 gear_pair(motor, wheel)
-belt(pul1, pul2)
-rack_pair(pinion, rk)
+belt(wheel, output)
+rack_pair(output, rk)
 drive(motor, range=(0, 720))

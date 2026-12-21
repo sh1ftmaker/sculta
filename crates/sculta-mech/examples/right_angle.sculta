@@ -1,10 +1,35 @@
 # Right-angle drive: a 16-tooth bevel pinion turns a 24-tooth bevel wheel 2:3.
 # Both gears are modelled with their cone apex at the origin, so the wheel only needs turning
 # onto its shaft: rot=(0, 90, 0) carries its axis from Z to X.
+#
+# Print: PLA, 0.2 mm layers, no supports. Four parts, printed apart (default backlash):
+#   frame - floor on the bed; the pinion's pin stands on the floor, the wall's horizontal hole
+#           has a 45° pointed roof so it bridges cleanly.
+#   pinion, wheel - flat back face on the bed, teeth up.
+#   wheel_pin - standing on its head.
+# Hardware: none (a 5 mm rod or M5 bolt can replace the printed wheel pin).
+# Assemble: drop the pinion on its pin, hold the wheel against the wall and push the wheel pin
+#   through the wall from behind into the wheel (a drop of glue keeps it in the wall).
+#   Turn either gear by its rim.
 units("mm")
 m = 1.5
-pinion = bevel_gear(16, 24, m, bore=2.5)
-wheel = bevel_gear(24, 16, m, bore=2.5, phase=bevel_phase(16, 24), rot=(0, 90, 0))
+gap = 0.5          # running gap to the frame
+pin_r = 2.5        # 5 mm pins
+fit = 0.35         # radial clearance of a gear on its pin
+wall_t = 5
+floor_t = 4
+pinion = bevel_gear(16, 24, m, bore=pin_r + fit)
+wheel = bevel_gear(24, 16, m, bore=pin_r + fit, phase=bevel_phase(16, 24), rot=(0, 90, 0))
+
+# Back faces (from the gears' outer pitch cones and the 1.5m body behind them).
+z_floor = -21.29 - gap     # under the pinion's back face
+x_wall = -15.81 - gap      # behind the wheel's back face
+frame = box(16 - x_wall + wall_t, 40, floor_t, z0=z_floor - floor_t, at=((x_wall - wall_t + 16)/2, 0, 0))
+  | add(box(wall_t, 40, 22 - z_floor + floor_t, z0=z_floor - floor_t, at=(x_wall - wall_t/2, 0, 0)))
+  | add(cyl(pin_r, -12 - z_floor + 0.1, z0=z_floor - 0.1))
+  | sub(cyl(pin_r + 0.05, 20, axis="x", at=(x_wall, 0, 0)))
+  | sub(box(20, 1.9*pin_r, 1.9*pin_r, rot=(45, 0, 0), at=(x_wall, 0, 0)) | intersect(box(21, 2*pin_r, 1.25*pin_r, at=(x_wall, 0, 1.375*pin_r))))
+wheel_pin = pin(2*pin_r, wall_t + gap + 7.5, head=4*pin_r, head_h=2.5, rot=(0, 90, 0), at=(x_wall - wall_t, 0, 0))
 
 revolute(pinion, at=(0, 0, 0), axis="z")
 revolute(wheel, at=(0, 0, 0), axis="x")
