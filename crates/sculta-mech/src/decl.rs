@@ -218,6 +218,8 @@ pub struct Settings {
     pub seconds: Option<f64>,
     /// `gear_pair(..., torque=, material=)` for the strength screen.
     pub gear_loads: Vec<GearLoad>,
+    /// Transmission-angle limits (warn, error) in degrees for four-bar loops (`linkage_config`).
+    pub transmission: Option<(f64, f64)>,
 }
 
 /// Load and material named on a gear pair.
@@ -230,12 +232,22 @@ pub struct GearLoad {
     pub material: Option<String>,
 }
 
+/// A point on a part whose path is recorded over the run (`trace(...)`), in the modelled pose.
+#[derive(Debug, Clone)]
+pub struct TraceDecl {
+    pub name: String,
+    pub part: String,
+    pub point: Vec3,
+    pub line: usize,
+}
+
 #[derive(Debug, Clone, Default)]
 pub struct Decls {
     pub joints: Vec<JointDecl>,
     pub couplings: Vec<CouplingDecl>,
     pub drives: Vec<DriveDecl>,
     pub springs: Vec<SpringDecl>,
+    pub traces: Vec<TraceDecl>,
     /// Design notes from helper functions (gear_train), shown with the report.
     pub notes: Vec<String>,
     pub settings: Settings,

@@ -1,0 +1,13 @@
+# Hoeken's straight-line linkage: a crank-rocker four-bar (crank 1, frame 2, coupler and rocker 2.5)
+# whose coupler point, 5 crank lengths out along the coupler, runs straight for about 60% of
+# each turn and returns over an arc. Driven at constant crank speed, the straight stretch is also
+# close to constant speed, which made it a favourite for film transports and walking toys.
+# Scale 15: crank 15 mm, straight stroke about 67 mm. check reports the flat stretch and its
+# deviation; export -o path.svg draws it 1:1. The pen hole at the coupler point takes a 3 mm
+# pencil lead or a fine marker refill.
+#
+# Print: PLA or PETG, 0.2 mm layers, 3 perimeters; every part flat, no supports. Printed apart and
+# pinned with M3 socket-head screws (ISO 4762) through 3.2 mm holes, threading into the 2.9 mm hole
+# of the lowest part at each pivot; check lists the lengths.
+units("mm")
+line = linkage("hoeken", scale=15, name="hoeken")

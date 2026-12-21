@@ -1,0 +1,11 @@
+# Pantograph: a parallelogram of four bars pinned to a fixed pivot copies the tracer's path at
+# twice the size at the pen. Here a small crank walks the tracer round a 24 mm circle, so the
+# pen draws a 48 mm circle; change ratio= for other enlargements (the arms keep 80 mm).
+# The parallelogram is a change-point four-bar (check says so): never fold it flat.
+#
+# Print: PLA or PETG, 0.2 mm layers, 3 perimeters; every part flat, no supports. Printed apart and
+# pinned with M3 socket-head screws (ISO 4762) through 3.2 mm holes, threading into the 2.9 mm hole
+# of the lowest part at each pivot; check lists the lengths. The pen hole (3.2 mm) at the far end
+# takes a pencil lead; remove the crank and the tracer can follow a drawing by hand.
+units("mm")
+p = linkage("pantograph", scale=80, ratio=2, name="panto")

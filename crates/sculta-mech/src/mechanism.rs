@@ -228,6 +228,8 @@ pub struct Mechanism {
     pub warnings: Vec<String>,
     /// Gravity, forces, torques, pin-in-slot contacts and engagement windows.
     pub extras: crate::loads::Extras,
+    /// Points whose paths `check` and `export -o path.svg` report.
+    pub traces: Vec<crate::decl::TraceDecl>,
 }
 
 fn fmt3(x: f64) -> String {
@@ -425,6 +427,7 @@ impl Mechanism {
             springs: Vec::new(),
             warnings: decls.notes.clone(),
             extras: Default::default(),
+            traces: decls.traces.clone(),
         };
 
         for d in &decls.drives {

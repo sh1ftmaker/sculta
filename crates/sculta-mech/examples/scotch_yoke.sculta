@@ -1,0 +1,53 @@
+# Scotch yoke: a crank pin drives a sliding block in the slot of a yoke, and the yoke slides in two
+# guides, so one crank turn gives a pure sine stroke of twice the crank radius (24 mm), out and back
+# in equal times. check reports the yoke's stroke and time ratio.
+#
+# Layers (0.3 mm print clearance between all moving faces): base plate below z = 0; crank on
+# z 0.3..4.3; yoke, its rods and the block on z 4.6..8.6; the block's top flange (z 8.9..10.9)
+# overlaps the slot walls and keeps the yoke from lifting. The guides are open U-channels on the
+# base, with the floor 0.3 mm under the rods.
+#
+# Print: PLA or PETG, 0.2 mm layers, 3 perimeters, no supports. Base, crank and yoke flat as
+# modelled; print the block upside down, flange on the bed. The counterbore under the base
+# bridges 6.2 mm, which prints cleanly without support.
+# Hardware (ISO 4762 M3 socket-head screws, head 5.5 mm across x 3 mm):
+#   crank shaft: M3x6 from below through the base's 3.2 mm hole (head in the counterbore), threading
+#     into the crank's 2.9 mm hole; the crank turns with the screw
+#   crank pin: M3x10 from above through the block's 3.2 mm hole, threading into the crank
+units("mm")
+r = 12           # crank radius: stroke = 2r
+t = 4            # part thickness
+g = 0.3          # print clearance
+z1 = g           # crank layer bottom
+z2 = z1 + t + g  # yoke layer bottom
+slot_w = 8 + 2*g
+slot_l = 2*r + 8 + 1
+wall = 4
+yw = slot_w + 2*wall       # yoke frame width along the stroke
+rod_w = 6
+reach = 60                 # yoke centre to rod ends
+
+base = box(160, 44, 5, at=(0, 0, -2.5))
+  | add(box(18, rod_w + 2*g + 7, z2 + t, at=(36, 0, (z2 + t)/2)))
+  | add(box(18, rod_w + 2*g + 7, z2 + t, at=(-36, 0, (z2 + t)/2)))
+  | sub(box(19, rod_w + 2*g, t + 1, at=(36, 0, z2 - g + (t + 1)/2)))
+  | sub(box(19, rod_w + 2*g, t + 1, at=(-36, 0, z2 - g + (t + 1)/2)))
+  | sub(cyl(1.6, 20, at=(0, 0, 0)))
+  | sub(cyl(3.1, 3.2, z0=-5))
+
+crank = link(r, hole=2.9, at=(0, 0, z1 + t/2))
+
+block = box(8, 8, t + g, z0=z2, at=(r, 0, 0))
+  | add(box(slot_w + 4, 8, 2, z0=z2 + t + g, at=(r, 0, 0)))
+  | sub(cyl(1.6, 30, at=(r, 0, 0)))
+
+yoke = box(yw, slot_l + 2*wall, t, z0=z2, at=(r, 0, 0))
+  | sub(box(slot_w, slot_l, t + 2, z0=z2 - 1, at=(r, 0, 0)))
+  | add(box(reach - yw/2, rod_w, t, z0=z2, at=(r + (reach + yw/2)/2, 0, 0)))
+  | add(box(reach - yw/2, rod_w, t, z0=z2, at=(r - (reach + yw/2)/2, 0, 0)))
+
+revolute(crank, base, at=(0, 0, 0))
+revolute(block, crank, at=(r, 0, 0))
+slider(yoke, base, axis="x", name="stroke")
+slider(block, yoke, axis="y", name="slot")
+drive(crank, range=(0, 360))

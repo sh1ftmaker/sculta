@@ -132,6 +132,8 @@ pub struct Report {
     pub events: Vec<crate::loads::events::Event>,
     pub warnings: Vec<String>,
     pub issues: usize,
+    /// Four-bar loops, slider strokes and traced paths.
+    pub linkage: crate::linkages::LinkageReport,
 }
 
 fn fmt(x: f64) -> String {
@@ -591,12 +593,14 @@ pub fn analyse(m: &Mechanism, run: &Run, settings: &Settings) -> Report {
         effort = extra.effort;
     }
     crate::drives::report_notes(m, settings, &joints, effort.as_ref(), &mut couplings);
+    let linkage = crate::linkages::analyse(m, run, &poses, settings);
 
     let issues = collisions.len()
         + springs.iter().filter(|s| !s.ok).count()
         + usize::from(!completed)
         + joints.iter().filter(|j| j.limit_hit.is_some()).count()
         + flexures.iter().filter(|f| !f.ok).count()
+        + linkage.errors()
         + couplings
             .iter()
             .map(|c| c.notes.iter().filter(|n| n.starts_with("ERROR")).count())
@@ -624,6 +628,7 @@ pub fn analyse(m: &Mechanism, run: &Run, settings: &Settings) -> Report {
         events: extra.events,
         warnings,
         issues,
+        linkage,
     }
 }
 
@@ -1354,6 +1359,7 @@ impl Report {
             ));
         }
         crate::loads::report::write(self.loads.as_ref(), &self.events, &mut o);
+        o.push_str(&self.linkage.text());
         for w in &self.warnings {
             o.push_str(&format!("  note: {w}\n"));
         }

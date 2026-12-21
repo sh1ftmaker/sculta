@@ -1,0 +1,75 @@
+# Whitworth quick-return, as on shaping machines: a crank turning at constant speed slides a block
+# along a slotted lever that turns about a second pivot 10 mm from the crank's. Because the crank
+# pin spends longer on one side of the lever pivot than the other, the ram driven from the lever
+# moves out slowly (the cutting stroke) and comes back quickly: crank turn 214.2° out, 145.8° back,
+# time ratio (180 + 2b)/(180 - 2b) = 1.469 with b = asin(d/r) = asin(10/34). check reports the
+# ram's 50 mm stroke and that ratio.
+#
+# Layers (0.3 mm print clearance; 0.35 mm round the boss): base plate below z = 0 with a fixed boss (r 13) round the crank
+# centre that also carries the lever pivot; crank on z 0.3..4.3 as a ring turning on that boss, so
+# the crank can sweep over the lever pivot; lever and sliding block on z 4.6..8.6; ram on
+# z 8.9..12.9 in a U-channel guide beyond the lever's reach, and a boss on the lever lifting the
+# rod pivot to the same level; connecting rod on top at z 13.2..17.2.
+#
+# Print: PLA or PETG, 0.2 mm layers, 3 perimeters, no supports, every part flat as modelled
+# (the countersinks print as 45° cones from the top face).
+# Hardware:
+#   lever pivot and crank pin: M3x8 countersunk screws (ISO 10642, head 6.72 mm, 1.86 mm deep) from
+#     above, flush with the lever and the block so the ram and rod pass over; they thread into
+#     2.9 mm holes in the boss and the crank, and the lever and block turn on the shanks
+#   rod pivot: M3x10 socket head (ISO 4762) from above through the rod into the lever's boss
+#   ram pin: M3x8 socket head from above through the rod into the ram
+units("mm")
+d = 10          # crank centre above the lever pivot
+r = 34          # crank radius (> d: the lever turns all the way round)
+R = 25          # lever pivot to rod pivot: ram stroke = 2R
+L = 60          # connecting rod
+t = 4
+g = 0.3
+z1 = g
+z2 = z1 + t + g
+z3 = z2 + t + g
+z4 = z3 + t + g
+th0 = asin(d/r)              # crank angle below horizontal with the lever along +x (modelled pose)
+px = r*cos(th0)              # crank pin, on the lever's line y = 0
+boss = 13
+slot_w = 8 + 2*g
+s0 = r - d - 5 - 0.5         # slot from here ...
+s1 = r + d + 5 + 0.5         # ... to here along the lever (block 10 long)
+lw = slot_w + 7              # lever width round the slot
+gx = 60                      # ram guide from here along +x
+
+base = box(126, 46, 5, at=(43, 7, -2.5))
+  | add(cyl(boss, z1 + t, z0=0, segs=96, at=(0, d, 0)))
+  | add(box(44, slot_w + 7, z3, z0=0, at=(gx + 22, 0, 0)))
+  | sub(box(46, slot_w, t + 1, z0=z3 - g, at=(gx + 22, 0, 0)))
+  | sub(cyl(1.45, 30, at=(0, 0, 0)))
+
+crank = pipe(boss + 3.7, boss + 0.35, t, z0=z1, segs=96, at=(0, d, 0))
+  | add(link(r, hole=2.9, rot=(0, 0, -deg(th0)), at=(0, d, z1 + t/2)))
+  | sub(cyl(boss + 0.35, 20, segs=96, at=(0, d, 0)))
+
+lever = box(s1 + 4 + 6, lw, t, z0=z2, at=((s1 + 4 - 6)/2, 0, 0))
+  | add(link(R, hole=2.9, rot=(0, 0, 180), at=(0, 0, z2 + t/2)))
+  | add(cyl(4, z4 - g - (z2 + t), z0=z2 + t, at=(-R, 0, 0)))
+  | sub(box(s1 - s0, slot_w, t + 2, z0=z2 - 1, at=((s0 + s1)/2, 0, 0)))
+  | sub(cyl(1.6, 30, at=(0, 0, 0)))
+  | sub(cone(1.6, 3.5, 1.9, z0=z2 + t - 1.9, at=(0, 0, 0)))
+  | sub(cyl(1.45, 30, at=(-R, 0, 0)))
+
+block = box(10, 8, t, z0=z2, at=(px, 0, 0))
+  | sub(cyl(1.6, 20, at=(px, 0, 0)))
+  | sub(cone(1.6, 3.5, 1.9, z0=z2 + t - 1.9, at=(px, 0, 0)))
+
+rod = link(L, hole=3.2, at=(-R, 0, z4 + t/2))
+ram = box(74, 8, t, z0=z3, at=(L - R - 4 + 37, 0, 0))
+  | sub(cyl(1.45, 20, at=(L - R, 0, 0)))
+
+revolute(crank, base, at=(0, d, 0))
+revolute(lever, base, at=(0, 0, 0))
+revolute(block, crank, at=(px, 0, 0))
+slider(block, lever, axis="x", name="slot")
+revolute(rod, lever, at=(-R, 0, 0))
+slider(ram, base, axis="x", name="ram")
+revolute(rod, ram, at=(L - R, 0, 0), name="ram_pin")
+drive(crank, range=(0, 360))

@@ -1,0 +1,48 @@
+# Offset crank-slider: crank 12, connecting rod 40, and a sliding block whose line runs 6 mm to the
+# side of the crank shaft. The offset makes one stroke quicker than the other: turning the crank
+# anticlockwise, the block moves out over 174.3° of crank turn and back over 185.7°, a time ratio
+# of 1.066 ((180 + a)/(180 - a), a = asin(e/(L - r)) - asin(e/(L + r)) = 5.74°); turn it the other
+# way to swap them. check reports the block's stroke (24.3 mm) and the ratio, and traces the
+# middle of the rod.
+#
+# Layers (0.3 mm print clearance): base plate below z = 0; crank and block on z 0.3..4.3 (the block
+# stays clear of the crank's circle); rod on z 4.6..8.6. The block slides between two rails on the
+# base.
+#
+# Print: PLA or PETG, 0.2 mm layers, 3 perimeters, no supports, every part flat as modelled. The
+# counterbore under the base bridges 6.2 mm, which prints cleanly without support.
+# Hardware (ISO 4762 M3 socket-head screws, head 5.5 mm across x 3 mm):
+#   crank shaft: M3x6 from below through the base's 3.2 mm hole (head in the counterbore),
+#     threading into the crank's 2.9 mm hole; the crank turns with the screw
+#   crank pin and wrist pin: M3x8 from above through the rod's 3.2 mm holes, threading into the
+#     crank and the block (2.9 mm holes)
+units("mm")
+r = 12
+L = 40
+e = 6                       # offset of the slider line
+t = 4
+g = 0.3
+z1 = g
+z2 = z1 + t + g
+bw = 12                     # block width
+rail = 3.5
+px = sqrt(L*L - (r - e)*(r - e))   # wrist pin x with the crank straight up (the modelled pose)
+ang = deg(atan2(e - r, px))
+
+base = box(100, 46, 5, at=(25, 3, -2.5))
+  | add(box(44, rail, t + g, z0=0, at=(42, e + bw/2 + g + rail/2, 0)))
+  | add(box(44, rail, t + g, z0=0, at=(42, e - bw/2 - g - rail/2, 0)))
+  | sub(cyl(1.6, 20, at=(0, 0, 0)))
+  | sub(cyl(3.1, 3.2, z0=-5))
+
+crank = link(r, hole=2.9, rot=(0, 0, 90), at=(0, 0, z1 + t/2))
+rod = link(L, hole=3.2, rot=(0, 0, ang), at=(0, r, z2 + t/2))
+block = box(14, bw, t, z0=z1, at=(px, e, 0))
+  | sub(cyl(1.45, 20, at=(px, e, 0)))
+
+revolute(crank, base, at=(0, 0, 0))
+revolute(rod, crank, at=(0, r, 0))
+slider(block, base, axis="x", name="block")
+revolute(rod, block, at=(px, e, 0), name="wrist")
+drive(crank, range=(0, 360))
+trace(rod, point=(px/2, (r + e)/2, z2 + t), name="rod_mid")
