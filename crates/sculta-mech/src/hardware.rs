@@ -57,12 +57,13 @@ bought parts are drawn and checked but left out of print exports and listed by c
       joint each seat carries
   bearing(kind="608")                       stand-in bearing (bought), centred, axis Z
   bushing(d, gap=0.2mm, length=10mm, chamfer=0.4mm, teardrop="auto")
-      plain-bearing bore cutter for a shaft of diameter d (gap radial), centred, along Z
+      plain-bearing bore cutter for a shaft of diameter d (gap radial; gap=0 for a press-fit
+      hole), centred, along Z; check gives its wall, L/d and the joint it carries
   motor_mount(kind, t=5mm, margin=3mm, screws="tap", cut=false, holes=, allowance=0.3mm)
       plate z=0..t for kind "nema17" "28byj48" "n20" "sg90"; the motor bolts on from below
-      with its shaft up through the pilot hole. screws "tap" (2.9 mm) "insert" (4.0 mm heat-set,
-      blind) "clearance" (3.2 mm) for motors with ear holes; motors with tapped holes always get
-      clearance holes. holes=[(x, y), ...] mm overrides the pattern (sg90 has no published one).
+      with its shaft up through the pilot hole. screws "tap" (M3 2.9 / M2 1.6 mm), "insert"
+      (heat-set, blind: M3 4.0 x 6.7, M2 3.2 x 4) or "clearance" (M3 3.2 / M2 2.4) for motors
+      screwed through their tabs; motors with tapped holes always get clearance holes. holes=[(x, y), ...] mm overrides the pattern (sg90 has no published one).
       cut=true returns only the cutter
   motor(kind, shaft=true)                   stand-in motor body (bought), mounting face on z=0
   shaft(d, length, flats=0, dflat=, chamfer=0.5mm, bought=false)
@@ -73,7 +74,7 @@ bought parts are drawn and checked but left out of print exports and listed by c
       kind "clamp": one-piece split clamp with two M3 screws, prints on its end.
       kind "oldham": part "a" (hub on d1, tongue up), "disc", "b" (hub on d2, prints flipped),
       modelled assembled; tolerates a parallel offset between the shafts. Joint the hubs on
-      revolutes and the disc with two crossed sliders (see examples/oldham_drive.sculpt)
+      revolutes and the disc with two crossed sliders (see examples/oldham_drive.sculta)
   crank_handle(r, bore, dflat=, part="arm", t=5mm, hub_d=, hub_h=8mm, knob_d=12mm,
       knob_h=20mm, allowance=0.3mm)          flat crank arm (hub on +Z at the origin, M3 knob
       screw at (r, 0)) or part="knob": sleeve spinning on that screw, below the arm
@@ -84,7 +85,8 @@ bought parts are drawn and checked but left out of print exports and listed by c
   marble(d=16)                              glass marble (bought), centred
   marble_track(path=[(x, y, z), ...], ball=16mm, wall=1.6mm, clearance=1.5mm, depth=0.6 ball,
       bend=ball, base=0)                    open U channel along the ball-centre path; stands on
-      a fin down to z=base (base=false for none). check: slope >= 3°, clearance 1-2 mm
+      a fin down to z=base (base=false: a 45° V bottom to rest on something else). check:
+      slope >= 3° per segment, clearance 1-2 mm, wall >= 0.8 mm
   archimedes_screw(d=40mm, pitch=, length=100mm, ball=16mm, part="screw", turn=0, core=,
       flight=1.6mm, starts=1, hand="right", bore=, dflat=, gap=0.5mm, tube_gap=1mm,
       slot_gap=0.75mm, wall=2mm, below=1.5mm, above=1.5mm)
@@ -93,7 +95,11 @@ bought parts are drawn and checked but left out of print exports and listed by c
       through the slot end at flight 0, outlet opening sideways at the top), "marble" (a marble
       resting on flight turn= in the slot). lead_screw(screw, marble) lifts the marble: turn a
       right-hand screw clockwise (negative). check gives the window heights for the tracks
-  funnel(d_top, d_out, h, wall=1.6mm, spout=5mm, ball=16mm)   support-free funnel, spout down"#;
+  funnel(d_top, d_out, h, wall=1.6mm, spout=5mm, ball=16mm)   support-free funnel, spout down
+  pulley(z, belt=...) also takes "gt3" "htd3m" "htd5m" "mxl" "t2.5" "t5" (pitch and pitch line
+      offset from the Gates manual, ISO 5294 and ISO 17396); belt checks then give the nearest
+      closed loop, teeth in mesh (>= 6) and the profile's smallest pulley
+"#;
 
 pub const AREA: Area = Area {
     names: NAMES,
