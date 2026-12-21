@@ -33,12 +33,15 @@ pub enum JointGeom {
         centre: Vec3,
     },
     /// Prismatic guide: spans of the parent's and the child's parts along the axis (from the
-    /// joint's `at`, modelled pose), the centre of their common cross-section and its width.
+    /// joint's `at`, modelled pose), the centre of their common cross-section, its width, and
+    /// the normal of one pair of guide faces (square to the axis; the other pair is square to
+    /// both).
     Slide {
         parent: (f64, f64),
         child: (f64, f64),
         centre: Vec3,
         w: f64,
+        face: Vec3,
     },
     /// Ball in a socket: ball radius and centre.
     Ball { r: f64, centre: Vec3 },
@@ -115,6 +118,9 @@ pub struct CouplingFriction {
     pub kind: MeshKind,
     pub c: Coeffs,
     pub notes: Vec<String>,
+    /// Spur and rack meshes: the teeth's mid-plane, as a coordinate along the driving gear's
+    /// axis (modelled pose), where the contact force acts.
+    pub plane: Option<f64>,
 }
 
 #[derive(Debug, Clone)]
@@ -400,7 +406,19 @@ fn pin_geom(m: &Mechanism, ji: usize, given: Option<f64>) -> (f64, f64, Vec3, bo
 fn slide_geom(m: &Mechanism, ji: usize, notes: &mut Vec<String>) -> JointGeom {
     let j = &m.joints[ji];
     let a = j.axis.normalized();
-    let u = perpendicular(a);
+    // Guide faces: square to the model axis least along the slide (flat-faced guides are
+    // modelled square to the axes), else any.
+    let u = [
+        Vec3::new(1.0, 0.0, 0.0),
+        Vec3::new(0.0, 1.0, 0.0),
+        Vec3::new(0.0, 0.0, 1.0),
+    ]
+    .into_iter()
+    .min_by(|x, y| x.dot(a).abs().total_cmp(&y.dot(a).abs()))
+    .map(|e| sub(e, mul(a, e.dot(a))))
+    .filter(|e| e.len() > 1e-6)
+    .map(|e| e.normalized())
+    .unwrap_or_else(|| perpendicular(a));
     let v = a.cross(u);
     let boxed = |mesh: &PolyMesh| {
         let mut lo = [f64::INFINITY; 3];
@@ -451,6 +469,7 @@ fn slide_geom(m: &Mechanism, ji: usize, notes: &mut Vec<String>) -> JointGeom {
         child: (clo[0], chi[0]),
         centre,
         w,
+        face: u,
     }
 }
 
@@ -681,11 +700,13 @@ pub fn attach(m: &mut Mechanism, decls: &Decls) -> Result<(), String> {
         if !matches!(kind, MeshKind::Ideal) {
             used.push((base, cp.name.clone(), ov.and_then(|o| o.mu)));
         }
+        let plane = mesh_plane(m, ci, &kind);
         couplings.push(CouplingFriction {
             coupling: ci,
             kind,
             c,
             notes: cn,
+            plane,
         });
     }
     for o in &fd.couplings {
@@ -744,6 +765,36 @@ pub fn attach(m: &mut Mechanism, decls: &Decls) -> Result<(), String> {
 }
 
 /// Friction model of coupling `ci`.
+/// Mid-plane of the meshing teeth along the first member's axis: the overlap of both gears'
+/// tooth spans (spur), or the pinion's (rack).
+fn mesh_plane(m: &Mechanism, ci: usize, kind: &MeshKind) -> Option<f64> {
+    let cp = &m.couplings[ci];
+    let span = |b: usize, axis: Vec3, z: Option<usize>| {
+        crate::gears::gear_tags(&m.bodies[b].mesh, axis)
+            .into_iter()
+            .find(|t| z.is_none_or(|z| t.0.z == z))
+            .map(|t| t.1)
+    };
+    match (kind, &cp.model) {
+        (MeshKind::Spur { .. }, CouplingModel::Rolling { n, .. }) => {
+            let n = n.normalized();
+            let (ga, gb) = cp.gears?;
+            let a = span(cp.a_body, n, Some(ga.z))?;
+            match span(cp.b_body, n, Some(gb.z)).and_then(|b| overlap(a, b)) {
+                Some((lo, hi)) => Some(0.5 * (lo + hi)),
+                None => Some(0.5 * (a.0 + a.1)),
+            }
+        }
+        (MeshKind::Rack { z, .. }, CouplingModel::Linear { va, .. }) => {
+            let axis = m.joints[m.var_joint[*va]].axis.normalized();
+            let a = span(cp.a_body, axis, Some(z.round() as usize))
+                .or_else(|| span(cp.a_body, axis, None))?;
+            Some(0.5 * (a.0 + a.1))
+        }
+        _ => None,
+    }
+}
+
 fn coupling_kind(m: &Mechanism, ci: usize, notes: &mut Vec<String>) -> MeshKind {
     use crate::bevel::{find_tag, parse_bevel_tag, parse_screw_form, parse_worm_tag};
     let cp = &m.couplings[ci];
@@ -874,6 +925,20 @@ fn coupling_kind(m: &Mechanism, ci: usize, notes: &mut Vec<String>) -> MeshKind 
                 r0,
                 rolls,
             }
+        }
+        (CouplingKind::Belt { .. }, _) => {
+            notes.push(format!(
+                "belt {}: belt losses and slip are not modelled (taken as lossless)",
+                cp.name
+            ));
+            MeshKind::Ideal
+        }
+        (CouplingKind::Geneva | CouplingKind::OneWay { .. }, _) => {
+            notes.push(format!(
+                "{}: sliding in this coupling is not modelled (taken as lossless)",
+                cp.name
+            ));
+            MeshKind::Ideal
         }
         _ => MeshKind::Ideal,
     }

@@ -1,0 +1,37 @@
+# Drawer in a cabinet, PLA on PLA: why a drawer pulled from one corner jams and one pulled from
+# the middle runs. A pull e off the guide's centre line twists the drawer, which then presses on
+# the guide at its two ends; friction grows with the twist, and once the guide is as short as
+# L = 2μe the drawer binds however hard you pull (the 2:1 binding ratio of linear guides). Keep
+# the pull within L/(2μ) of the centre line, where L is the length of drawer still inside the
+# frame: with dry PLA (μs 0.35) that is 1.4 L, so 21 mm at the full 45 mm pull (14.6 mm still in).
+#
+# As modelled the finger notch is in the middle of the front, 11 mm above the centre line:
+#   friction(): up to 5.7 N to pull it fully out (8.7 N to start it there), no jam.
+# Move the notch (and the drive's at=) 30 mm toward one side, (xf + 1, 30, ...), and check says
+#   ERROR jams at drawer=30.938: ... 30 mm and 11 mm off the guide's centre line ... (they add:
+#   e = 41 mm); the guide is 28.7 mm long; with μ 0.35 it binds once L ≤ 2μe
+# i.e. it sticks once it is about 31 mm out. A deeper cabinet (longer L) or a central knob fixes it.
+#
+# Print: PLA, 0.2 mm layers, no supports. Two parts, printed apart:
+#   frame  - standing on its back, open front up (all walls vertical).
+#   drawer - standing on its front panel (all walls vertical; the panel reaches below the
+#            drawer's floor, so it cannot print on its bottom without support).
+# Hardware: none; about 300 g in the drawer (the model's mass includes the contents).
+# Assemble: slide the drawer into the frame. Clearance is 0.4 mm all round.
+units("mm")
+g = 0.4              # running clearance all round
+t = 2                # frame walls
+dw = 84 - 2*g        # drawer body: the frame's opening is 84 wide, 26 high, 60 deep
+dh = 26 - 2*g
+xf = 60 + g          # back of the front panel
+frame = box(62, 88, 30, z0=0, at=(29, 0, 0))
+  | sub(box(61, 84, 26, z0=t, at=(30.5 + 0.01, 0, 0)))
+drawer = box(xf + 0.1 - g, dw, dh, z0=t + g, at=((g + xf + 0.1)/2, 0, 0))
+  | sub(box(xf - g - 3.2, dw - 3.2, dh, z0=t + g + 1.6, at=((g + xf)/2, 0, 0)))
+  | add(box(2, 88, 30, z0=0, at=(xf + 1, 0, 0)))
+  | sub(box(4, 20, 9, z0=22, at=(xf + 1, 0, 0)))
+slider(drawer, frame, axis="x", range=(0, 45))
+gravity()
+mass(drawer, grams=300)
+drive(drawer, range=(0, 45), at=(xf + 1, 0, 26))
+friction()

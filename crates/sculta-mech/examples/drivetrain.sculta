@@ -14,6 +14,10 @@
 #   the output on its standoff pin, and slide the rack into the guides from one end.
 # Motor instead of the knob: print the input as spur(12, m, 6, bore=1.5, dflat=1) for a 3 mm
 #   D shaft (N20 gear motor) and leave out its knob.
+# Friction (PLA on PLA, the last lines): the 5 N load on the rack takes 10 N·mm at the knob
+#   without friction and about 16 N·mm with it (18.5 N·mm to start), 61 % efficient over the
+#   run; the printed pins lose more than the two meshes (92 % and 95 % efficient). The belt is
+#   taken as lossless.
 units("mm")
 m = 1.5
 c = 59.66           # pulley centre distance (closes the 180 mm belt)
@@ -58,3 +62,7 @@ gear_pair(motor, wheel)
 belt(wheel, output)
 rack_pair(output, rk)
 drive(motor, range=(0, 720))
+
+# A 5 N load on the rack against the drive, and PLA-on-PLA friction everywhere.
+force(rk, (5, 0, 0), name="load")
+friction()

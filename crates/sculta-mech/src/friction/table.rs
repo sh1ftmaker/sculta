@@ -139,6 +139,9 @@ pub const SOURCES: &[(&str, &str)] = &[
     ("Paschold2020", "DIN 3996:2019 worm efficiency, PTE Dec 2020. https://ik.imagekit.io/agmamedia/issues/1220/worm-gears.pdf"),
     ("BakerHaynes", "Baker & Haynes, Engineering Statics §9.6-9.7. https://engineeringstatics.org/Chapter_09-journal-bearing-friction.html"),
     ("PBC-Schroeder", "Schroeder (PBC Linear), Demystifying the 2:1 Ratio and the Stick-Slip Phenomenon. https://media.pbclinear.com/pdfs/pbc-linear-white-papers/white-paper-demystifying-the-2-1-ratio-and-stick-slip-phenomenon.pdf"),
+    ("Nye", "Nye Lubricants, material compatibility (via summary) [S]. https://www.nyelubricants.com/material-compatibility"),
+    ("Korane1999", "Korane, Ensuring plastic and lubricant compatibility, Machine Design, 1999 [S]. https://www.machinedesign.com/archive/ensuring-plastic-and-lubricant-compatibility"),
+    ("Hanon2019", "Hanon, Kovács, Zsidai, Int. Rev. Appl. Sci. Eng. 10(2):173-181, 2019. https://dea.lib.unideb.hu/bitstreams/8344aabb-c6c6-4d3c-9222-812a0a29d9bb/download"),
     ("Norton-CamHB", "Norton, Cam Design and Manufacturing Handbook, Ch.7 pp.160-162. https://designofmachinery.com/wp-content/uploads/2018/11/Chap07pp160-162.pdf"),
 ];
 

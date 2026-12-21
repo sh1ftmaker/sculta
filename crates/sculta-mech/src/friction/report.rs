@@ -412,14 +412,24 @@ fn jam_advice(m: &Mechanism, fr: &Friction, e: Elem, st: &ElemState, mu: f64) ->
             let j = &m.joints[jf.joint];
             match &jf.geom {
                 JointGeom::Slide { .. } => {
-                    let (len, arm) = st.guide.unwrap_or((0.0, 0.0));
+                    let (len, eu, ev) = st.guide.unwrap_or((0.0, 0.0, 0.0));
+                    let arm = eu + ev;
+                    let off = if eu.min(ev) > 0.05 * arm {
+                        format!(
+                            "{} mm and {} mm off the guide's centre line, square to its two pairs of faces (they add: e = {} mm)",
+                            sig(eu.max(ev)),
+                            sig(eu.min(ev)),
+                            sig(arm)
+                        )
+                    } else {
+                        format!("{} mm off the guide's centre line", sig(arm))
+                    };
                     let mut s = format!(
-                        "slider {}: the push acts {} mm off the guide's centre line and the guide is {} mm long; with μ {} it binds once L ≤ 2μe (PBC binding ratio), i.e. beyond {} mm off line: lengthen the guide or move the push point toward its centre line",
+                        "slider {}: the push acts {off}; the guide is {} mm long; with μ {} it binds once L ≤ 2μe (PBC binding ratio), i.e. with e beyond {} mm: lengthen the guide or move the push point toward its centre line",
                         j.name,
-                        fmt(arm),
-                        fmt(len),
+                        sig(len),
                         fmt(mu),
-                        fmt(len / (2.0 * mu))
+                        sig(len / (2.0 * mu))
                     );
                     // A cam follower: the same rule as a limiting pressure angle.
                     let follower = m.couplings.iter().any(|c| {
@@ -533,13 +543,13 @@ pub fn analyse(m: &Mechanism, run: &Run) -> Option<FrictionReport> {
     }
     if fr.decl.lubricated {
         notes.push(
-            "greased figures hold only while the grease lasts; after that it runs dry (the top of the band). Ester-based oils and greases attack ABS and PC: use a PAO, silicone or PTFE grease on those"
+            "greased figures hold only while the grease lasts; after that it runs dry (the top of the band). Ester-based oils and greases attack ABS and PC (Nye [S], Korane1999 [S]); PAO, silicone and PFPE greases suit most plastics (Nye [S]); keep solvent-carrier sprays off printed parts"
                 .into(),
         );
     }
     if pairs.iter().any(|c| !c.given && c.pair.contains("pla")) {
         notes.push(
-            "PLA's friction about doubles when it heats up under fast or heavily loaded sliding (Miletic2025); these figures assume slow, cool running"
+            "PLA's friction about doubles, and PLA can melt, when it heats up under fast or heavily loaded sliding (Miletic2025, Hanon2019); these figures assume slow, cool running"
                 .into(),
         );
     }

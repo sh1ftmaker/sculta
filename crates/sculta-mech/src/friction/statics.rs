@@ -40,8 +40,9 @@ pub struct ElemState {
     /// Rate at which this element's friction absorbs work along the motion (N·mm per unit of
     /// path parameter); its share of the total is its share of the losses.
     pub power: f64,
-    /// Slider: guide length (mm) and the lever arm of the push off the guide's line (mm).
-    pub guide: Option<(f64, f64)>,
+    /// Slider: guide length (mm) and the push's offsets off the guide's line square to its two
+    /// pairs of faces (mm).
+    pub guide: Option<(f64, f64, f64)>,
 }
 
 /// A force (N) and moment (N·mm) on a body at a point (model units, current pose).
@@ -540,8 +541,9 @@ impl Prep {
         let j = &m.joints[jf.joint];
         let nb = m.bodies.len();
         let axis = axis_of(p, Some(j.child), j.axis);
-        let axis2 = match &j.kind {
-            JointKind::Universal { axis2 } => axis_of(p, Some(j.child), *axis2),
+        let axis2 = match (&j.kind, &jf.geom) {
+            (JointKind::Universal { axis2 }, _) => axis_of(p, Some(j.child), *axis2),
+            (_, JointGeom::Slide { face, .. }) => axis_of(p, j.parent, *face),
             _ => axis,
         };
         let pax = axis_of(p, j.parent, j.axis);
@@ -552,6 +554,7 @@ impl Prep {
                 child,
                 centre,
                 w,
+                ..
             } => {
                 let x = sub(
                     point_of(p, Some(j.child), j.at),
@@ -705,7 +708,13 @@ impl Prep {
                 },
             ) => {
                 halves(&mut out);
-                let (pa_, pb_) = (p.t[*a].apply(*ca), p.t[*b].apply(*cb));
+                // Centres moved along the axes into the teeth's mid-plane.
+                let n0 = n.normalized();
+                let mid = |c: Vec3| match cf.plane {
+                    Some(z) => add(c, mul(n0, z - c.dot(n0))),
+                    None => c,
+                };
+                let (pa_, pb_) = (p.t[*a].apply(mid(*ca)), p.t[*b].apply(mid(*cb)));
                 let u = unit(sub(pb_, pa_));
                 let pt = if *s > 0.0 || ra > rb {
                     add(pa_, mul(u, *ra))
@@ -781,7 +790,11 @@ impl Prep {
                 out.db[*vb] = 1.0;
                 let jp = &m.joints[m.var_joint[*va]];
                 let e = axis_of(p, Some(jp.child), jp.axis);
-                let c = p.t[cp.a_body].apply(jp.at);
+                let e0 = jp.axis.normalized();
+                let c = p.t[cp.a_body].apply(match cf.plane {
+                    Some(z) => add(jp.at, mul(e0, z - jp.at.dot(e0))),
+                    None => jp.at,
+                });
                 let s_dir = unit(p.vel(
                     Some(cp.b_body),
                     p.t[cp.b_body].apply(m.bodies[cp.b_body].aabb.center()),
@@ -1121,7 +1134,21 @@ impl Prep {
                             }
                             JointGeom::Slide { w, .. } => {
                                 let wmm = w * mm;
-                                let load = side + m_ax.abs() / (0.5 * wmm);
+                                // Flat guide faces: each pair takes its own share.
+                                let u = jp.axis2;
+                                let vv = a.cross(u);
+                                let flat: f64 = [u, vv]
+                                    .iter()
+                                    .map(|e| {
+                                        two_contact(
+                                            a,
+                                            mul(*e, f_perp.dot(*e)),
+                                            mul(a.cross(*e), m_perp.dot(a.cross(*e))),
+                                            len_mm,
+                                        )
+                                    })
+                                    .sum();
+                                let load = flat + m_ax.abs() / (0.5 * wmm);
                                 let fs = mu * load;
                                 let g: Vec<f64> = jp.vel.iter().map(|x| x.dot(a)).collect();
                                 let s = sgn(rate(&g), eps_l);
@@ -1145,13 +1172,25 @@ impl Prep {
                                 }
                                 st.normal = load;
                                 st.friction = fs;
-                                // Lever arm of the push about the guide's line.
-                                let arm = if f_ax.abs() > 1e-12 {
-                                    m_t / f_ax.abs()
-                                } else {
-                                    0.0
-                                };
-                                st.guide = Some((len_mm, arm));
+                                // Lever arm of the push about the guide's line: the drive's
+                                // push point off that line, else the reaction's own.
+                                let pushed = self
+                                    .pushes
+                                    .iter()
+                                    .flatten()
+                                    .filter(|p| jp.side[p.0])
+                                    .map(|p| {
+                                        let d = sub(p.2, jp.centre);
+                                        (d.dot(u).abs() * mm, d.dot(vv).abs() * mm)
+                                    })
+                                    .max_by(|x, y| (x.0 + x.1).total_cmp(&(y.0 + y.1)));
+                                let (eu, ev) =
+                                    pushed.unwrap_or(if f_ax.abs() > 1e-9 * (1.0 + m_t) {
+                                        (m_t / f_ax.abs(), 0.0)
+                                    } else {
+                                        (0.0, 0.0)
+                                    });
+                                st.guide = Some((len_mm, eu, ev));
                             }
                             JointGeom::Ball { r, .. } => {
                                 let t = mu * r * mm * f.len();
@@ -1650,8 +1689,9 @@ pub fn run(m: &Mechanism, run: &Run) -> Option<RunResult> {
             .collect();
         // Forward along the run, and back toward the last pose for the holding check: a stop
         // the motion lifts off carries nothing.
-        let fwd = stays_on(m, run, k, k1);
-        let bwd = stays_on(m, run, k, k0);
+        // At either end of the run, look at the one neighbour there is.
+        let fwd = stays_on(m, run, k, if k1 != k { k1 } else { k0 });
+        let bwd = stays_on(m, run, k, if k0 != k { k0 } else { k1 });
         let prep = Prep::new(m, fr, &f.q, refs, &|vi| fwd[vi]);
         let back_prep = (fwd != bwd).then(|| Prep::new(m, fr, &f.q, refs, &|vi| bwd[vi]));
         let b0: Vec<f64> = prep.grad_v.iter().map(|g| -g).collect();
