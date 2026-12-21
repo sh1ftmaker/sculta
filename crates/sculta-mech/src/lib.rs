@@ -5,6 +5,7 @@
 //! mechanism's motion and reports travel, binding, swept interference and printability checks.
 
 pub mod analysis;
+pub mod apng;
 pub mod bevel;
 pub mod cams;
 pub mod compliant;

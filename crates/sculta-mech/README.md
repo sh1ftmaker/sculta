@@ -152,7 +152,8 @@ Run `sculta-mech spec` for every function and its defaults.
 | Output | What you get |
 |---|---|
 | `-o out.glb` | The scene with a keyframed glTF animation of the drive path. Full-turn drives loop; others play forward and back. Flexure webs bend as slices; open belts are drawn. |
-| `-o out.png` | A grid of poses (`--poses 6 --view iso --size 360`) from one fixed camera. |
+| `-o out.png` | A grid of poses (`--poses 6 --view iso --size 360`) from one fixed camera. Moving parts without a material get filament colours, fixed parts grey, bought hardware steel. |
+| `-o out.png --frames N` | A looping animated PNG (APNG) of the drive path (`--seconds 3 --view iso --size 360`). Full-turn drives loop; others play forward and back. Browsers and GitHub READMEs play it. |
 | `-o out.3mf` (`.stl`, `.obj`, `.step`, `--static .glb`) | The modelled pose for printing, with each flexure web, blade and spring unioned into the parts it joins; bought hardware left out. |
 | `-o path.svg` / `-o path.csv` | The paths of `trace()` points over the drive, 1:1, with fixed pivots marked (`--samples N`, default 360). |
 
