@@ -392,6 +392,11 @@ pub fn analyse(m: &Mechanism, run: &Run, settings: &Settings) -> Report {
             CouplingModel::OneWay { ratio, .. } => {
                 format!("x{} forward only (holds when driven back)", fmt(*ratio))
             }
+            CouplingModel::Click(k) => {
+                notes.extend(c.notes.iter().cloned());
+                notes.extend(crate::printed::click::run_notes(m, c, run));
+                k.label(mm)
+            }
             CouplingModel::Linear { ratio, offset, .. } => match &c.kind {
                 CouplingKind::Rack { .. } => format!("{} per turn", fmt(ratio.abs() * 2.0 * PI)),
                 CouplingKind::Screw { .. } => {
@@ -940,6 +945,9 @@ fn spring_reports(
                     ok,
                     notes,
                 }
+            }
+            (SpringShape::Bistable { .. }, SpringModel::Bistable(b)) => {
+                crate::printed::bistable::report(m, s, b, mat, (lo, hi), print_gap)
             }
             _ => continue,
         };

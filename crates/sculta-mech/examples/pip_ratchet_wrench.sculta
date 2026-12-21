@@ -1,0 +1,24 @@
+# Print-in-place ratchet wrench: a 24-tooth wheel with a 10 mm hex socket turns in the head of a
+# lever, held captive by 45° chamfers in a matching V seat. Two pawls on PETG flexure webs, built
+# in the tooth gaps on opposite sides, share the load. Rock the lever through 30°: the counter-
+# clockwise stroke (seen from above) turns the nut, the clockwise stroke clicks back two teeth.
+# Flip the wrench over to turn the other way.
+#
+# Print: PETG, 0.2 mm layers, 0.4 mm nozzle, flat as modelled (z = 0 on the bed), no supports.
+# Everything prints in place in one piece; break the parts free by working the lever a few
+# times. The pawl webs bend in XY, never across layers.
+# Hardware: none (the socket takes a 10 mm hex nut or bolt head, 0.4 mm clearance).
+units("mm")
+
+wheel = ratchet_wheel(24, 15, 7, chamfer=1.2, hex=10.4)
+p1 = pawl(wheel, angle=90)
+p2 = pawl(wheel, angle=270)
+
+lever = cyl(30, 7, z0=0) | add(extrude2d([(20, -10), (112, -7), (118, 0), (112, 7), (20, 10)], 0, 7)) | sub(ratchet_wheel(24, 15, 7, chamfer=1.2, side="seat")) | sub(pawl(wheel, angle=90, side="pocket")) | sub(pawl(wheel, angle=270, side="pocket")) | sub(cyl(3, 20, at=(108, 0, 0)))
+
+revolute(wheel)
+revolute(lever)
+click(p1, lever, wheel)
+click(p2, lever, wheel)
+one_way(lever, wheel)
+drive(lever, range=(0, 30), cycles=3)

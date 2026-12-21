@@ -136,6 +136,9 @@ pub enum CouplingKind {
     },
     /// Cycloidal disc rolling in its pin ring, or output pins following the disc.
     Cycloid,
+    /// A flexing follower (pawl, detent arm, snap hook) that rides over a driver's profile: it
+    /// moves only as far as the driver pushes it (`a` = driver, `b` = follower).
+    Click,
 }
 
 impl CouplingKind {
@@ -150,6 +153,7 @@ impl CouplingKind {
             Self::Screw { .. } => "screw",
             Self::Linear { .. } => "couple",
             Self::Cycloid => "cycloid",
+            Self::Click => "click",
         }
     }
 }
@@ -184,6 +188,17 @@ pub enum SpringShape {
         r_out: f64,
         turns: f64,
         start_deg: f64,
+    },
+    /// Bistable switch (see `printed::bistable`): `n` cosine beams `l` long rising `rise`,
+    /// stacked `spacing` apart along `dir`, ends on part a, middles joined by part b; `at` is
+    /// the middle of the beams' apexes and part b snaps along `dir`.
+    Bistable {
+        at: Vec3,
+        dir: Vec3,
+        l: f64,
+        rise: f64,
+        n: usize,
+        spacing: f64,
     },
 }
 

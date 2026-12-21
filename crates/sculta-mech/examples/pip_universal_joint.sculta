@@ -1,0 +1,18 @@
+# Print-in-place universal (Cardan) joint, lying flat: two yokes on square shafts and a 12 mm
+# cross. Each yoke's two Ø4.3 mm pins point inward into blind holes in the cross. The pin axes
+# lean ±45° from the bed, so pins, holes and every face of all three parts slope at most 45°
+# and all three stand on the bed. Here yoke a is held while the cross and yoke b swing ±45°;
+# either axis alone swings ±90°, both together about ±50° before the yokes meet.
+#
+# Print: PETG, 0.2 mm layers, 0.4 mm nozzle, flat as modelled (z = 0 on the bed), no supports.
+# All three parts print in place with 0.3 mm gaps; flex the joint about both axes to free it.
+# Hardware: none.
+units("mm")
+
+a = ujoint_yoke(12, side="a", shaft=25)
+cross = ujoint_cross(12)
+b = ujoint_yoke(12, side="b", shaft=25)
+
+ujoint_joints(cross, a, b)
+drive(cross, range=(-45, 45))
+drive(b, range=(-45, 45), cycles=2)

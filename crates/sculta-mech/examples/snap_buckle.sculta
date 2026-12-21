@@ -1,0 +1,21 @@
+# Snap-fit strap buckle (side release): two flat cantilever snap hooks on the male half bend in
+# the XY plane as their 30° lead ramps ride into the sleeve, then spring out into windows in
+# its side walls. Their 90° retention faces lock against pulling; press both catches in
+# through the windows to release.
+#
+# Print: PETG, 0.2 mm layers, 0.4 mm nozzle, no supports. The two halves print apart, each
+# flat on the bed as modelled (the sleeve's roof bridges 21 mm; lower the male half to z = 0).
+# The hooks lie flat, so they bend in XY, never across layers.
+# Hardware: none; 20 mm webbing through the slots.
+units("mm")
+
+sleeve = box(34, 24, 8, z0=0, at=(17, 0, 0)) | sub(box(28, 21.2, 5.6, z0=1.2, at=(13, 0, 0))) | sub(box(4.3, 30, 5.6, z0=1.2, at=(17.35, 0, 0))) | sub(box(3, 20, 20, at=(30.5, 0, 0)))
+
+male = box(24, 24, 5, z0=1.5, at=(-12.5, 0, 0)) | sub(box(3, 20, 20, at=(-19.5, 0, 0))) | add(box(23, 8, 5, z0=1.5, at=(10.5, 0, 0)))
+hook_a = snap_hook(16, 2, 5, 1.6, at=(-0.5, 9.3, 1.5))
+hook_b = snap_hook(16, 2, 5, 1.6, flip=true, at=(-0.5, -9.3, 1.5))
+
+slider(male, axis="x", range=(-30, 0))
+click(hook_a, male, sleeve)
+click(hook_b, male, sleeve)
+drive(male, range=(-30, 0))

@@ -1,0 +1,25 @@
+# Print-in-place posable arm with two ball joints. The middle link is an arch: two balls are its
+# feet, their necks rise to a bridge. The base's socket ring holds one foot, the outer arm's
+# socket ring the other, so every part starts on the bed. Each socket's lip comes 0.15 mm
+# inside its ball, so the balls cannot pull out; the necks swing up to ±44° before they meet
+# the lips.
+#
+# Print: PETG, 0.2 mm layers, 0.4 mm nozzle, flat as modelled (z = 0 on the bed), no supports
+# (the bridge spans 35 mm between the necks). All three parts print in place as one piece;
+# work each joint gently to free it. The 0.35 mm gaps leave the joints loose: for an arm that
+# holds its pose, test gap=0.25 first.
+# Hardware: none.
+units("mm")
+
+zc = 6 * 0.7071
+c1 = (0, 0, zc)
+c2 = (0, 40, zc)
+
+base = ball_socket(12, 5, 30, side="socket", at=c1) | add(box(40, 30, 3, z0=0, at=(0, -9, 0)) | sub(cyl(6.6, 10)))
+link = ball_socket(12, 5, 30, at=c1) | add(ball_socket(12, 5, 30, at=c2)) | add(box(6, 46, 5, z0=12, at=(0, 20, 0)))
+arm = ball_socket(12, 5, 30, side="socket", at=c2) | add(box(8, 34, 5, z0=0, at=(0, 64, 0))) | add(cyl(6, 5, z0=0, at=(0, 82, 0)))
+
+ball_joint(link, base, at=c1)
+ball_joint(arm, link, at=c2)
+drive(link, range=(0, 30))
+drive(arm, range=(-10, 40), cycles=2)
