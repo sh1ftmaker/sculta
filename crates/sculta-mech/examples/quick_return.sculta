@@ -1,0 +1,49 @@
+# Crank and slotted lever quick return (the shaper mechanism): a crank pin rides a slot in a
+# rocking lever, and a pin on the lever's top rides a slot in a ram, so the ram strokes 40 mm
+# slowly one way (227° of crank turn) and quickly back (133°): a 1.7 : 1 quick return.
+# Two pin-in-slot contacts, each checked for how much of its slot the pin uses.
+#
+# Print: PLA or PETG, 0.2 mm layers, 0.4 mm nozzle, every part flat on its largest face,
+# no supports. Print the parts apart (they are modelled with 0.3 mm clearance everywhere).
+# Hardware: 2x M3x10 screws (the crank's axle from under the base, threading into the crank;
+# the rocker's pivot from above, threading into its post), 2x M3 washers screwed on the rail
+# ends to keep the ram from lifting.
+units("mm")
+d = 30        # rocker pivot to crank centre
+r = 12        # crank radius
+R = 50        # rocker pivot to its top pin
+gap = 0.3
+pin_r = 2.5
+slot_w = 2 * (pin_r + gap)
+
+base = box(124, 76, 4, at=(0, 26, -2))
+  | add(cyl(5, 4.3 - gap, z0=0))
+  | add(box(120, 3.7, 12.9, z0=0, at=(0, 60.15, 0)))
+  | add(box(28, 3.7, 12.9, z0=0, at=(-46, 35.85, 0)))
+  | add(box(28, 3.7, 12.9, z0=0, at=(46, 35.85, 0)))
+  | cut(cyl(1.6, 20, at=(0, d, 0)))
+  | cut(cyl(1.4, 20, at=(0, 0, 0)))
+
+crank = cyl(6, 4, z0=gap)
+  | add(box(6, r, 4, z0=gap, at=(0, r / 2, 0)))
+  | add(cyl(5, 4, z0=gap, at=(0, r, 0)))
+  | add(cyl(pin_r, 4.3, z0=4 + gap, at=(0, r, 0)))
+  | cut(cyl(1.4, 20, at=(0, 0, 0)))
+  | move(0, d, 0)
+
+rocker = box(10, R, 4, z0=4.6, at=(0, R / 2, 0))
+  | add(cyl(5, 4, z0=4.6))
+  | add(cyl(5, 4, z0=4.6, at=(0, R, 0)))
+  | add(cyl(pin_r, 4.3, z0=8.6, at=(0, R, 0)))
+  | cut(slot_cut(path=[(0, d - r - 2, 6.6), (0, d + r + 2, 6.6)], width=slot_w, h=10))
+  | cut(cyl(1.6, 20, at=(0, 0, 0)))
+
+ram = box(60, 19.4, 4, z0=8.9, at=(0, 48, 0))
+  | cut(slot_cut(path=[(0, R - 6, 10.9), (0, R + 2, 10.9)], width=slot_w, h=10))
+
+revolute(crank, base, at=(0, d, 0))
+revolute(rocker, base, at=(0, 0, 0))
+slider(ram, base, axis="x", range=(-24, 24))
+slot(crank, rocker, at=(0, d + r, 6.6), path=[(0, d - r - 2), (0, d + r + 2)])
+slot(rocker, ram, at=(0, R, 10.9), path=[(0, R - 6), (0, R + 2)])
+drive(crank, range=(0, 360))

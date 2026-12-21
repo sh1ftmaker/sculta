@@ -1,0 +1,65 @@
+# Wall-mounted winch with a dog pin: the crank turns freely until the dog pin is pushed up into
+# one of the drum's eight holes; then the drum winds a rope and lifts a 500 g weight on a guided
+# hook. Pulling the pin lets the drum go and the weight drops back onto its stop. check lists the
+# engage / let-go events, the crank effort while lifting (m g r), and the stops the hook meets.
+# The plate hangs on a wall with +Y up, so gravity points along -Y.
+#
+# Print: PLA or PETG, 0.2 mm layers, 0.4 mm nozzle, every part flat on its largest face (the
+# crank with its knob standing up), no supports. Print the parts apart: they are modelled with
+# 0.3 mm clearance. Hardware: an M3x25 screw as the axle (from behind the plate through crank
+# and drum, nut on the front), a 3 mm steel pin or a printed 3 mm peg as the dog, 2 mm cord
+# wound on the drum and tied to the hook.
+units("mm")
+gap = 0.3
+tc = 8                  # crank thickness
+zb = 0.3 + tc + gap     # drum's underside
+lo = 3                  # the dog pin's top is this far below the drum
+hole_r = 10             # radius of the dog pin and the drum's holes
+drum_r = 12             # rope radius
+arm = 24                # crank arm to the knob
+
+base = box(80, 110, 4, at=(0, -25, -2))
+  | add(box(3, 34, 5.3, z0=0, at=(12 - 5 - gap - 1.5, -49, 0)))
+  | add(box(3, 34, 5.3, z0=0, at=(12 + 5 + gap + 1.5, -49, 0)))
+  | cut(cyl(1.6, 20))
+
+crank = cyl(8, tc, z0=0.3)
+  | add(cyl(hole_r + 4, tc, z0=0.3))
+  | add(box(arm, 10, tc, z0=0.3, at=(-arm / 2, 0, 0)))
+  | add(cyl(5, tc, z0=0.3, at=(-arm, 0, 0)))
+  | add(cyl(4, 12, z0=0.3 + tc, at=(-arm, 0, 0)))
+  | cut(cyl(1.6, 40))
+  | cut(cyl(1.5 + gap, 40, at=(hole_r, 0, 0)))
+
+dog = cyl(1.5, 5, z0=zb - lo - 5, at=(hole_r, 0, 0))
+
+drum = cyl(16, 5, z0=zb)
+  | add(cyl(drum_r, 6, z0=zb + 5))
+  | add(cyl(16, 1.5, z0=zb + 11))
+  | cut(cyl(1.6, 40))
+  | cut(cyl(1.5 + gap, 40, at=(hole_r, 0, 0)))
+  | cut(cyl(1.5 + gap, 40, at=(hole_r * cos(rad(45)), hole_r * sin(rad(45)), 0)))
+  | cut(cyl(1.5 + gap, 40, at=(0, hole_r, 0)))
+  | cut(cyl(1.5 + gap, 40, at=(-hole_r * cos(rad(45)), hole_r * sin(rad(45)), 0)))
+  | cut(cyl(1.5 + gap, 40, at=(-hole_r, 0, 0)))
+  | cut(cyl(1.5 + gap, 40, at=(-hole_r * cos(rad(45)), -hole_r * sin(rad(45)), 0)))
+  | cut(cyl(1.5 + gap, 40, at=(0, -hole_r, 0)))
+  | cut(cyl(1.5 + gap, 40, at=(hole_r * cos(rad(45)), -hole_r * sin(rad(45)), 0)))
+
+hook = box(10, 12, 5, z0=0.3, at=(drum_r, -56, 0))
+  | cut(cyl(1.2, 20, at=(drum_r, -52, 0)))
+
+revolute(crank, base, at=(0, 0, 0))
+revolute(drum, base, at=(0, 0, 0))
+slider(dog, crank, axis="z", range=(0, 5))
+slider(hook, base, axis="y", range=(0, 30))
+rack_pair(drum, hook, r=drum_r)
+engage(crank, drum, when=("dog", lo, 5), ratio=1, name="dog_pin")
+
+# The crank turns 150°; the pin goes in and comes out again on the way (in at crank 45°, where it
+# lines up with a hole, out at 105°).
+drive(crank, range=(0, 150))
+drive(dog, range=(0, 5), cycles=1)
+
+gravity(dir=(0, -1, 0))
+mass(hook, grams=500)
