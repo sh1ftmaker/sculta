@@ -1,21 +1,50 @@
 # Cardan (universal) joint between shafts 30° apart. The cross is its own part, turning in
 # both yokes, so the solver closes a spatial loop. The output shaft's speed swings between
 # cos(30°) and 1/cos(30°) of the input's: the classic Cardan fluctuation.
+#
+# Print: PLA, 0.2 mm layers, no supports. Four parts, printed apart:
+#   frame   - V-shaped plate on the bed; the bearing holes have 45° pointed roofs.
+#   shaft_a, shaft_b - the same yoke twice: stand it on its shaft end; a 45° cone carries the
+#             yoke disc, and the arm holes' pointed roofs face the arm tips.
+#   cross   - a 12 mm cube, any plain face down.
+# Hardware: 4x M3x8 screws (the pins): through the yoke arms' 3.2 mm holes into the cross's
+#   2.9 mm holes, which stop short of each other inside the cube.
+# Assemble: slide each shaft through its bearing from the middle, then screw the cross between
+#   the four arms. Leave the screws a touch loose so the arms turn on their shanks.
 units("mm")
-shaft_a = box(3, 18, 8, at=(-10.5, 0, 0))
-  | add(box(16, 2, 8, at=(-4, 8, 0)))
-  | add(box(16, 2, 8, at=(-4, -8, 0)))
-  | sub(cyl(1.85, 20, axis="y"))
-  | add(cyl(3, 40, axis="x", at=(-31, 0, 0)))
-cross = box(5, 5, 5)
-  | add(cyl(1.5, 19, axis="y"))
-  | add(cyl(1.5, 19, axis="z"))
-shaft_b = box(3, 8, 18, at=(10.5, 0, 0))
-  | add(box(16, 8, 2, at=(4, 0, 8)))
-  | add(box(16, 8, 2, at=(4, 0, -8)))
-  | sub(cyl(1.85, 20, axis="z"))
-  | add(cyl(3, 40, axis="x", at=(31, 0, 0)))
-  | rot(0, 0, 30)
+c = 12               # cross (cube) size
+gap = 0.5            # cross to arm
+arm_t = 4            # arm thickness along the pin
+arm_w = 10           # arm width
+xb = 11              # yoke disc's inner face: clears the cross and the other yoke's arm tips
+r_disc = 11.8        # yoke disc radius (covers the arms)
+shaft_r = 4
+fit = 0.35           # radial clearance of a shaft in its bearing
+ya = c/2 + gap       # arms' inner faces
+yo = ya + arm_t      # arms' outer faces
+
+# One yoke along -X, pins along Y; shaft_b is the same part turned onto the other shaft.
+_yoke = cyl(shaft_r, 40, axis="x", at=(-xb - 25, 0, 0))
+  | add(cone(shaft_r, r_disc, r_disc - shaft_r, rot=(0, 90, 0), at=(-xb - 4 - (r_disc - shaft_r), 0, 0)))
+  | add(cyl(r_disc, 4, axis="x", at=(-xb - 2, 0, 0)))
+  | add(box(xb + 0.1, arm_t, arm_w, at=[(-xb/2 - 0.05, (ya + yo)/2, 0), (-xb/2 - 0.05, -(ya + yo)/2, 0)]))
+  | add(cyl(arm_w/2, arm_t, axis="y", at=[(0, (ya + yo)/2, 0), (0, -(ya + yo)/2, 0)]))
+  | sub(cyl(1.6, 30, axis="y"))
+  | sub(box(1.9*1.6, 30, 1.9*1.6, rot=(0, 45, 0)) | intersect(box(1.25*1.6, 31, 3.2, at=(1.375*1.6, 0, 0))))
+shaft_a = _yoke
+shaft_b = _yoke | rot(0, 0, 180) | rot(90, 0, 0) | rot(0, 0, 30)
+cross = box(c, c, c)
+  | sub(cyl(1.45, 7, axis="y", at=[(0, c/2, 0), (0, -c/2, 0)]))
+  | sub(cyl(1.45, 7, at=[(0, 0, c/2), (0, 0, -c/2)]))
+
+# Frame: a V of two strips with a bearing block on each shaft.
+z_plate = -r_disc - 1.7
+hr = shaft_r + fit
+_bearing = box(8, 16, 8 - z_plate, z0=z_plate - 0.1, at=(-35, 0, 0))
+  | sub(cyl(hr, 10, axis="x", at=(-35, 0, 0)))
+  | sub(box(10, 1.9*hr, 1.9*hr, rot=(45, 0, 0), at=(-35, 0, 0)) | intersect(box(11, 2*hr, 1.25*hr, at=(-35, 0, 1.375*hr))))
+_strip = box(46, 24, 3, z0=z_plate - 3, at=(-22, 0, 0)) | add(_bearing)
+frame = _strip | add(_strip | rot(0, 0, 210))
 
 revolute(shaft_a, at=(0, 0, 0), axis="x")
 revolute(cross, shaft_a, at=(0, 0, 0), axis="y")
