@@ -1,7 +1,17 @@
-# Compliant lever: a printed PETG web (6 x 0.6 mm) joins the lever to its anchor block.
-# The web bends in the XY plane (axis Z), the layer-friendly direction for FDM.
+# Compliant lever: a printed web (6 x 0.8 mm) joins the lever to its anchor block, so the lever
+# swings ±15° and springs back with no pin and no play.
+#
+# Print: PETG (PLA cracks at the web), 0.2 mm layers, no supports, one piece flat on the bed as
+#   modelled. The web bends in the XY plane (axis Z), so it flexes along its printed lines and
+#   never pulls layers apart; 0.8 mm is two 0.4 mm extrusions.
+# Hardware: 2x M3 screws to fix the anchor down (3.2 mm holes).
 units("mm")
-anchor = box(17, 20, 6, z0=0, at=(-11.5, 0, 0))
-lever = box(57, 8, 6, z0=0, at=(31.5, 0, 0)) | add(cyl(5, 6, z0=0, at=(60, 0, 0)))
-flexure(lever, anchor, at=(0, 0, 3), axis="z", dir=(1, 0, 0), l=6, t=0.6, w=6, material="petg", range=(-15, 15))
+h = 6              # part height (= web width)
+web_l = 6          # web length
+web_t = 0.8        # web thickness: two extrusion widths
+lever_l = 57
+anchor = box(17, 20, h, z0=0, at=(-11.5, 0, 0))
+  | sub(cyl(1.6, 2*h, at=[(-14, -6, h/2), (-14, 6, h/2)]))
+lever = box(lever_l, 8, h, z0=0, at=(3 + lever_l/2, 0, 0)) | add(cyl(5, h, z0=0, at=(60, 0, 0)))
+flexure(lever, anchor, at=(0, 0, h/2), axis="z", dir=(1, 0, 0), l=web_l, t=web_t, w=h, material="petg", range=(-15, 15))
 drive(lever, range=(-15, 15))

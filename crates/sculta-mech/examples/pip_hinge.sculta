@@ -1,7 +1,20 @@
 # Print-in-place knuckle hinge: two leaves printed flat with 0.3 mm gaps and 45° cone pins.
 # Leaf "flap" folds up and over "base" about the X axis.
+#
+# Print: PLA or PETG, 0.2 mm layers, no supports, one piece flat on the bed as modelled (the
+#   knuckles touch the bed). The cone pins point along X at 45°, so they print without support;
+#   if the hinge is stuck after printing, flex it once to break the 0.3 mm gaps free.
+# Hardware: 4x M3 (or #4 wood) screws through the 3.2 mm leaf holes.
 units("mm")
-base = pip_hinge(40, 6, knuckles=5, gap=0.3, w=18, side=0)
-flap = pip_hinge(40, 6, knuckles=5, gap=0.3, w=18, side=1)
+l = 40          # hinge length
+d = 6           # knuckle diameter
+gap = 0.3       # print clearance everywhere
+w = 18          # leaf width from the axis
+leaf_t = 2      # leaf thickness
+_holes = cyl(1.6, 10, at=[(-12, w - 6, 0), (12, w - 6, 0)])
+base = pip_hinge(l, d, knuckles=5, gap=gap, w=w, t=leaf_t, side=0)
+  | sub(_holes | rot(0, 0, 180))
+flap = pip_hinge(l, d, knuckles=5, gap=gap, w=w, t=leaf_t, side=1)
+  | sub(_holes)
 revolute(flap, base, at=(0, 0, 0), axis="x", range=(0, 180))
 drive(flap)

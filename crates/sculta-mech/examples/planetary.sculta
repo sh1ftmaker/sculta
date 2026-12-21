@@ -1,32 +1,69 @@
-# Planetary reduction: sun 12, three planets 18, fixed ring 48 (m = 1.5).
+# Planetary reduction: sun 12, three planets 18, fixed ring 48 (m = 1.5). Turn the sun's hex
+# input; the carrier turns 12 / (12 + 48) = 1/5 as fast in the same direction.
 # Assembly condition (12 + 48) / 3 = 20 is whole, so all three planets mesh at 120°.
-# Sun drives; the carrier turns 12 / (12 + 48) = 1/5 as fast in the same direction.
+#
+# Print: PLA, 0.2 mm layers, no supports. Six parts, printed apart (default backlash; the
+#   gears run on printed pins with 0.35 mm clearance):
+#   ring  - flange on the bed; its centre pin carries the sun.
+#   sun   - gear face down, hex input up.
+#   planets (3) - flat.
+#   carrier - upside down: arms on the bed, planet pins pointing up.
+# Hardware: none (3x M3 screws through the flange holes if you want to fix it down).
+# Assemble: drop the sun on the centre pin, put the three planets in the ring (turn each until
+#   it meshes), then lower the carrier's pins into the planets.
 units("mm")
 m = 1.5
 zs = 12
 zp = 18
 zr = 48
-h = 6
+h = 6               # gear face width
 cd = gear_cd(zs, zp, m)
+gap = 0.5           # running gap between stacked parts
+pin_r = 2.5         # printed pins: 5 mm
+fit = 0.35          # radial clearance of a gear on its pin
+floor_t = 3         # ring flange thickness
+plate_t = 3         # carrier thickness
+hex_r = 5           # sun input hex (corner radius)
 
-ring = ring_gear(zr, m, h, rim=4)
+# Ring gear standing on a flange with three mounting holes; its teeth reach into the flange.
+rim = 4
+r_out = m*zr/2 + 1.25*m + rim
+z_floor = -h/2 - gap
+ring = ring_gear(zr, m, h + gap + 1, rim=rim, at=(0, 0, -(gap + 1)/2))
+  | add(cyl(r_out + 6, floor_t, at=(0, 0, z_floor - floor_t/2)))
+  | sub(cyl(1.6, 20, at=[((r_out + 3)*cos(rad(60 + 120*i)), (r_out + 3)*sin(rad(60 + 120*i)), 0) for i in range(3)]))
+  | add(cyl(pin_r, h + gap - 0.5, at=(0, 0, z_floor + (h + gap - 0.5)/2 - 0.1)))
+
+# Planet centres at 0°, 120° and 240°.
+x1 = cd*cos(rad(120))
+y1 = cd*sin(rad(120))
+x2 = cd*cos(rad(240))
+y2 = cd*sin(rad(240))
 p0 = mesh_phase(zr, zp, 0, 0, internal=true)
-sun = spur(zs, m, h, bore=4, rot=(0, 0, mesh_phase(zp, zs, 180, p0)))
-planet0 = spur(zp, m, h, bore=3, at=(cd, 0, 0), rot=(0, 0, p0))
-planet1 = spur(zp, m, h, bore=3, at=(cd*cos(rad(120)), cd*sin(rad(120)), 0), rot=(0, 0, mesh_phase(zr, zp, 120, 0, internal=true)))
-planet2 = spur(zp, m, h, bore=3, at=(cd*cos(rad(240)), cd*sin(rad(240)), 0), rot=(0, 0, mesh_phase(zr, zp, 240, 0, internal=true)))
-# Three-armed carrier above the gears (planet pins are left to the printer's choice of shaft).
-zc = h/2 + 1.5
-carrier = cyl(8, 2, at=(0, 0, zc))
-  | add(box(cd + 5, 6, 2, at=(cd/2 + 2.5, 0, zc)))
-  | add(box(cd + 5, 6, 2, at=((cd/2 + 2.5)*cos(rad(120)), (cd/2 + 2.5)*sin(rad(120)), zc), rot=(0, 0, 120)))
-  | add(box(cd + 5, 6, 2, at=((cd/2 + 2.5)*cos(rad(240)), (cd/2 + 2.5)*sin(rad(240)), zc), rot=(0, 0, 240)))
+z_top = h/2 + gap + plate_t
+sun = spur(zs, m, h, bore=pin_r + fit, rot=(0, 0, mesh_phase(zp, zs, 180, p0)))
+  | add(cyl(hex_r, z_top + 8 - h/2, segs=6, z0=h/2 - 0.1))
+  | sub(cyl(pin_r + fit, 40))
+planet0 = spur(zp, m, h, bore=pin_r + fit, at=(cd, 0, 0), rot=(0, 0, p0))
+planet1 = spur(zp, m, h, bore=pin_r + fit, at=(x1, y1, 0), rot=(0, 0, mesh_phase(zr, zp, 120, 0, internal=true)))
+planet2 = spur(zp, m, h, bore=pin_r + fit, at=(x2, y2, 0), rot=(0, 0, mesh_phase(zr, zp, 240, 0, internal=true)))
+
+# Three-armed carrier above the gears; each arm ends in a pin that drops into a planet.
+zc = h/2 + gap + plate_t/2
+zp_c = h/2 + gap + 0.1 - (h + 0.5)/2      # pins stop 0.5 above the planets' undersides
+carrier = cyl(hex_r + 4.5, plate_t, at=(0, 0, zc))
+  | add(box(cd, 8, plate_t, at=(cd/2, 0, zc)))
+  | add(box(cd, 8, plate_t, at=(x1/2, y1/2, zc), rot=(0, 0, 120)))
+  | add(box(cd, 8, plate_t, at=(x2/2, y2/2, zc), rot=(0, 0, 240)))
+  | add(cyl(5, plate_t, at=[(cd, 0, zc), (x1, y1, zc), (x2, y2, zc)]))
+  | sub(cyl(hex_r + fit + 0.15, 20))
+  | add(cyl(pin_r, h + 0.5, at=[(cd, 0, zp_c), (x1, y1, zp_c), (x2, y2, zp_c)]))
 
 revolute(sun, at=(0, 0, 0))
 revolute(carrier, at=(0, 0, 0))
 revolute(planet0, carrier, at=(cd, 0, 0))
-revolute(planet1, carrier, at=(cd*cos(rad(120)), cd*sin(rad(120)), 0))
-revolute(planet2, carrier, at=(cd*cos(rad(240)), cd*sin(rad(240)), 0))
+revolute(planet1, carrier, at=(x1, y1, 0))
+revolute(planet2, carrier, at=(x2, y2, 0))
 gear_pair(sun, planet0)
 gear_pair(sun, planet1)
 gear_pair(sun, planet2)

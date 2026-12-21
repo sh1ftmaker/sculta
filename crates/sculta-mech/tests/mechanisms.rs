@@ -321,7 +321,10 @@ fn worm_and_lead_screw_lift_the_nut_one_lead_per_turn() {
 #[test]
 fn printed_springs_report_stiffness_and_print_as_one_piece() {
     for (name, k) in [
-        ("dovetail_slide", 0.134),
+        // Zigzag: k = E h t³ / ((coils - 0.75) w² ℓ), ℓ = √((L/coils)² + w²). The slide's spring
+        // is 0.8 mm (two extrusions), 11 bends, w 12, h 4 over L = 40 in PETG (E 2100 MPa):
+        // ℓ = 12.54, k = 2100·4·0.512 / (10.25·144·12.54) = 0.232 N/mm.
+        ("dovetail_slide", 0.232),
         ("blade_stage", 3.111),
         ("spiral_knob", 0.026),
     ] {

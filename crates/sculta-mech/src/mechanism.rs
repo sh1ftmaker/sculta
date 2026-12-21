@@ -1026,10 +1026,16 @@ impl Mechanism {
     /// Box centre of the tagged (toothed) faces: exact for symmetric gears and pulleys, unlike
     /// a vertex centroid.
     fn tagged_centre(&self, b: usize) -> Vec3 {
+        self.tagged_centre_of(b, "mech:")
+    }
+
+    /// Box centre of the faces whose tag starts with `prefix`, so a gear compounded with other
+    /// tagged parts (a worm wheel carrying a lead screw) is measured on its own teeth.
+    fn tagged_centre_of(&self, b: usize, prefix: &str) -> Vec3 {
         let m = &self.bodies[b].mesh;
         let mut bb = Aabb::empty();
         for f in &m.faces {
-            if f.tags.iter().any(|t| t.starts_with("mech:")) {
+            if f.tags.iter().any(|t| t.starts_with(prefix)) {
                 for &vi in &f.verts {
                     bb.include(m.verts[vi]);
                 }
@@ -1186,7 +1192,7 @@ impl Mechanism {
                 ));
             }
             // The worm axis should cross the wheel's mid-plane.
-            let mid = self.tagged_centre(gbody);
+            let mid = self.tagged_centre_of(gbody, crate::gears::TAG_GEAR);
             let off = sub(pw, mid).dot(eg);
             if module > 0.0 && off.abs() > 0.1 * module {
                 notes.push(format!(

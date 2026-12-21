@@ -1,11 +1,31 @@
 # Four-slot Geneva drive: one turn of the driver indexes the wheel a quarter turn, then the
 # driver's locking disc holds the wheel still for the other three quarters.
 # Wheel at the origin, driver at +X with its pin pointing away from the wheel (as built).
+#
+# Print: PLA, 0.2 mm layers, no supports. Three parts, printed apart:
+#   base   - plate on the bed, with two printed pins and a standoff under the wheel.
+#   wheel  - flat.
+#   driver - its crank plate on the bed (drive pin and handle up).
+# Hardware: none (2x M3 screws through the base, outside the wheel, to fix it down).
+# Assemble: drop the driver on its pin, then the wheel on its standoff so a slot faces the
+#   driver's pin side. Turn the driver by its handle.
 units("mm")
 n = 4
-c = 40
-wheel = geneva_wheel(n, c, pin_r=2.5, h=5, bore=2.5)
-driver = geneva_driver(n, c, pin_r=2.5, h=5, bore=2.5, at=(c, 0, 0))
+c = 40               # centre distance
+h = 5                # wheel and locking disc thickness
+pin_r = 2.5          # printed pins: 5 mm
+fit = 0.35           # radial clearance of a part on its pin
+gap = 0.5            # running gap above the base
+wheel = geneva_wheel(n, c, pin_r=2.5, h=h, bore=pin_r + fit)
+driver = geneva_driver(n, c, pin_r=2.5, h=h, bore=pin_r + fit, at=(c, 0, 0))
+  | add(cyl(3, 10, z0=h/2 - 0.1, at=(c + 10, 0, 0)))
+
+# The driver's crank plate sits 3.3 mm below the wheel (plate 3 + its 0.3 mm gap).
+z_base = -h/2 - 0.3 - 3 - gap
+base = box(80, 28, 3, z0=z_base - 3, at=(10, 0, 0))
+  | sub(cyl(1.6, 10, at=[(-25, -8, z_base), (-25, 8, z_base)]))
+  | add(cyl(5, -h/2 - gap - z_base + 0.1, z0=z_base - 0.1))
+  | add(cyl(pin_r, h/2 - 0.5 - z_base + 0.1, z0=z_base - 0.1, at=[(0, 0, 0), (c, 0, 0)]))
 
 revolute(wheel, at=(0, 0, 0))
 revolute(driver, at=(c, 0, 0))

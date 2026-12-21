@@ -1,18 +1,52 @@
-# Cam and roller follower: a cycloidal cam lifts a follower 8 mm over 120°, holds it for 60°,
-# lowers it over 120° and rests for 60°. A zigzag spring keeps the roller on the cam.
+# Cam and follower: a cycloidal cam lifts a follower 8 mm over 120°, holds it for 60°,
+# lowers it over 120° and rests for 60°. A zigzag spring keeps the follower's round nose on
+# the cam.
+#
+# Print: 0.2 mm layers, no supports. Two prints:
+#   frame + spring + follower - one piece in PETG (the spring flexes), flat on the bed as
+#     modelled: all three start on the bed, the follower slides between guide walls with
+#     0.3 mm gaps and has no floor under it. The spring strip is 0.8 mm (two extrusions).
+#   cam_disc - PLA, cam face down; turn it by the peg on top.
+# Hardware: none (2x M3 screws through the base plate if you want to fix it down).
+# Assemble: drop the cam on the post; it rides 0.5 mm above the plate, level with the follower.
 units("mm")
 base_r = 15
-roller = 4
+roller = 4           # radius of the follower's round nose
 lift = 8
-cam_disc = cam(base_r, lift, rise=(0, 120), fall=(180, 300), roller=roller, h=6, bore=2.5)
 ry = base_r + roller
-follower = cyl(roller, 6, at=(0, ry, 0))
-  | add(box(4, 30, 6, at=(0, ry + 15, 0)))
-  | add(box(14, 3, 4, at=(0, ry + 31.5, 0)))
-frame = box(40, 4, 10, at=(0, ry + 66, 0))
+pin_r = 2.5          # printed post: 5 mm
+fit = 0.35           # cam bore clearance on the post
+plate_t = 3
+cam_h = 6
+z_cam = plate_t + 0.5 + cam_h/2      # the cam sits 0.5 mm above the plate
+hf = 10              # follower height: spans the cam's thickness
+wall = 3             # frame walls
+g = 0.3              # print clearance around the follower
+
+cam_disc = cam(base_r, lift, rise=(0, 120), fall=(180, 300), roller=roller, h=cam_h, at=(0, 0, z_cam))
+  | add(cyl(6, 5, z0=z_cam + cam_h/2 - 0.1))
+  | add(cyl(2.5, 9, z0=z_cam + cam_h/2 - 0.1, at=(0, -10, 0)))
+  | sub(cyl(pin_r + fit, 40))
+follower = cyl(roller, hf, z0=0, at=(0, ry, 0))
+  | add(box(4, 30, hf, z0=0, at=(0, ry + 15, 0)))
+  | add(box(14, 3, hf, z0=0, at=(0, ry + 31.5, 0)))
+
+# Frame (a ladder on the bed): plate and post under the cam, side rails outside the cam's
+# reach, guide walls along the follower's stem, and the spring's anchor bar.
+xr = base_r + lift + 2          # side rails clear the cam's 23 mm reach
+y_end = ry + 68
+_rail = box(wall, y_end + 26, plate_t, z0=0, at=(xr + wall/2, (y_end - 26)/2, 0))
+_guide = box(wall, 14, 6, z0=0, at=(2 + g + wall/2, ry + 21, 0))
+  | add(box(xr - 2 - g, 4, plate_t, z0=0, at=((xr + 2 + g)/2 + 0.05, ry + 16, 0)))
+frame = box(2*(xr + wall), 36, plate_t, z0=0, at=(0, -8, 0))
+  | sub(cyl(1.6, 10, at=[(-xr + 3, -20, 0), (xr - 3, -20, 0)]))
+  | add(cyl(pin_r, z_cam + cam_h/2 + 4 - plate_t, z0=plate_t - 0.1))
+  | add(_rail | mirror(x))
+  | add(_guide | mirror(x))
+  | add(box(2*(xr + wall), 4, 6, z0=0, at=(0, y_end - 2, 0)))
 
 slider(follower, frame, axis="y", range=(-1, 12))
 cam_follower(cam_disc, follower, roller=roller)
-zigzag_spring(follower, frame, at_a=(0, ry + 33, 0), at_b=(0, ry + 64, 0), coils=6, width=14, t=0.6, h=4)
+zigzag_spring(follower, frame, at_a=(0, ry + 33, 2), at_b=(0, y_end - 4, 2), coils=7, width=14, t=0.8, h=4)
 revolute(cam_disc, at=(0, 0, 0))
 drive(cam_disc, range=(0, 360))

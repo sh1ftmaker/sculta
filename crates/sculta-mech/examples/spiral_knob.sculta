@@ -1,9 +1,20 @@
 # Return-to-zero knob: a printed spiral spring joins the hub to the frame ring, so the knob
 # springs back when released. Turn it 120° and read the torque it takes.
+#
+# Print: PETG (the spiral flexes), 0.2 mm layers, no supports, one piece flat on the bed as
+#   modelled: ring, spiral and hub are all 4 mm tall and start on the bed; the grip fin stands
+#   on the hub, inside its footprint. The 0.8 mm strip (two extrusions) bends in the XY plane.
+# Hardware: 2x M3 screws through the ring's ears.
 units("mm")
-ring = cyl(24, 4) | sub(cyl(20, 6))
-knob = cyl(5, 4) | add(box(3, 12, 4, at=(0, 8, 4)))
+h = 4                # ring, spiral and hub height
+r_hub = 5
+r_ring = 20          # inner radius of the frame ring
+ring = cyl(r_ring + 4, h) | sub(cyl(r_ring, h + 2))
+  | add(box(14, 10, h, at=[(r_ring + 7, 0, 0), (-r_ring - 7, 0, 0)]))
+  | add(cyl(5, h, at=[(r_ring + 14, 0, 0), (-r_ring - 14, 0, 0)]))
+  | sub(cyl(1.6, h + 2, at=[(r_ring + 14, 0, 0), (-r_ring - 14, 0, 0)]))
+knob = cyl(r_hub, h) | add(box(3, 2*r_hub - 1, 8, z0=h/2 - 0.1))
 
 revolute(knob, at=(0, 0, 0))
-spiral_spring(knob, ring, r_in=5, r_out=20, turns=3, t=0.8, h=4)
+spiral_spring(knob, ring, r_in=r_hub, r_out=r_ring, turns=3, t=0.8, h=h)
 drive(knob, range=(0, 120))

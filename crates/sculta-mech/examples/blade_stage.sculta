@@ -1,8 +1,22 @@
-# Compliant linear stage: two parallel PETG blades guide the top block along X with no
-# sliding contact (and no backlash). The blades are unioned with both blocks for printing.
+# Compliant linear stage: two parallel blades guide the top block along X with no sliding
+# contact (and no backlash). The blades are unioned with both blocks for printing.
+#
+# Print: PETG (the blades flex), 0.2 mm layers, no supports, one piece standing as modelled.
+#   The blades are 0.8 mm (two extrusions) vertical walls, so they bend in the XY plane; the
+#   stage bridges the 25 mm between their tops and is no wider than they are.
+# Hardware: 2x M3 screws through the base; 2x M3 screws (self-tapping, 2.9 mm holes) to fix a
+#   load to the stage.
 units("mm")
-base = box(40, 30, 6, at=(0, 0, 3))
-stage = box(30, 30, 6, at=(0, 0, 33))
+blade_l = 24         # blade height between the blocks
+blade_t = 0.8        # two extrusion widths
+blade_w = 20         # blade width along Y (the stage is as wide)
+spacing = 26         # blade to blade
+base_t = 6
+z_stage = base_t + blade_l
+base = box(50, 30, base_t, z0=0)
+  | sub(cyl(1.6, 2*base_t, at=[(-21, 0, 0), (21, 0, 0)]))
+stage = box(30, blade_w, 6, z0=z_stage)
+  | sub(cyl(1.45, 10, z0=z_stage + 1, at=[(-7, 0, 0), (7, 0, 0)]))
 
-blade_slide(stage, base, at=(0, 0, 18), axis="x", dir=(0, 0, 1), l=24, t=0.8, w=20, spacing=26, range=(-4, 4))
+blade_slide(stage, base, at=(0, 0, base_t + blade_l/2), axis="x", dir=(0, 0, 1), l=blade_l, t=blade_t, w=blade_w, spacing=spacing, range=(-4, 4))
 drive(stage, range=(-3, 3))

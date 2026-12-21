@@ -1,10 +1,59 @@
-# Ratchet: a lever rocks back and forth through 30°; a one-way pawl turns the wheel only on
-# the forward strokes, so three swings advance it 90°.
+# Ratchet: a lever rocks back and forth through 30°; a pawl turns the wheel only on the
+# forward strokes, so three swings advance it 90° (two teeth per swing).
+#
+# Print: PLA, 0.2 mm layers, no supports. Four parts, printed apart, each flat on the bed:
+#   base (pin up), wheel, lever (pegs up), pawl (post up).
+# Hardware: 1x M3x8 screw (the pawl's pivot), a small rubber band (the pawl's spring);
+#   2x M3 screws through the base's tab if you want to fix it down.
+# Assemble: drop the wheel and then the lever on the base's pin. Screw the M3x8 down through
+#   the lever's 3.2 mm hole into the pawl's 2.9 mm hole, leaving the pawl free to swing; loop
+#   the band over the pawl's post and the lever's peg so it pulls the pawl's nose into the
+#   teeth. Push the lever by its knob.
+# Model note: the pawl is drawn lifted 0.5 mm clear of the tooth tips (where it rides on the
+#   return strokes), fixed to the lever; one_way() stands in for its click into the teeth.
 units("mm")
-wheel = spur(24, 1.5, 5, bore=2.5)
-lever = link(40, 6, 3, hole=2.6, at=(0, 0, 5))
+teeth = 24
+r_tip = 19.5
+r_root = 16
+h = 5                # wheel and pawl thickness
+pin_r = 2.5          # printed pin: 5 mm
+fit = 0.35           # radial clearance on the pin
+gap = 0.5            # running gap between stacked parts
+z_lever = h/2 + gap  # lever underside
+lever_t = 3
+px = 28              # pawl pivot on the lever
+pw = 5               # pawl width
+
+# Sawtooth wheel: a steep face then a flat land and a long slope, every 360/teeth degrees.
+_a = 360/teeth
+wheel = extrude2d([((r_root + (r_tip - r_root)*min(i % 3, 1))*cos(rad((i // 3)*_a + 1.5*min(i % 3, 1) + 2.5*max(i % 3 - 1, 0))),
+                    (r_root + (r_tip - r_root)*min(i % 3, 1))*sin(rad((i // 3)*_a + 1.5*min(i % 3, 1) + 2.5*max(i % 3 - 1, 0))))
+                   for i in range(3*teeth)], -h/2, h/2)
+  | sub(cyl(pin_r + fit, 2*h))
+
+lever = link(36, 10, lever_t, hole=2*(pin_r + fit), holes=[0], at=(0, 0, z_lever + lever_t/2))
+  | sub(cyl(1.6, 20, at=(px, 0, 0)))
+  | add(cyl(3, 8, z0=z_lever + lever_t - 0.1, at=(36, 0, 0)))
+  | add(cyl(1.5, 5, z0=z_lever + lever_t - 0.1, at=(12, 0, 0)))
+
+# Pushing pawl: pivot at (px, 0), nose 35° ahead on the lifted radius r_tip + gap.
+nx = (r_tip + gap)*cos(rad(35))
+ny = (r_tip + gap)*sin(rad(35))
+_l = sqrt((px - nx)*(px - nx) + ny*ny)
+ux = (px - nx)/_l
+uy = -ny/_l
+pawl = extrude2d([(nx, ny), (px, 0), (px - uy*pw, ux*pw), (nx - uy*pw, ny + ux*pw)], -h/2, h/2)
+  | add(cyl(4, h, at=(px, 0, 0)))
+  | add(cyl(1.5, 7.5, z0=h/2 - 0.1, at=(nx + 6*ux - uy*pw/2, ny + 6*uy + ux*pw/2, 0)))
+  | sub(cyl(1.45, 2*h, at=(px, 0, 0)))
+
+base = cyl(r_tip + 2.5, 3, z0=-h/2 - gap - 3)
+  | add(box(24, 22, 3, z0=-h/2 - gap - 3, at=(-26, 0, 0)))
+  | sub(cyl(1.6, 20, at=[(-31, -6, 0), (-31, 6, 0)]))
+  | add(cyl(pin_r, z_lever + lever_t + h/2 + gap - 0.1, z0=-h/2 - gap - 0.1))
 
 revolute(wheel, at=(0, 0, 0))
 revolute(lever, at=(0, 0, 0))
+fixed(pawl, lever)
 one_way(lever, wheel)
 drive(lever, range=(0, 30), cycles=3)
