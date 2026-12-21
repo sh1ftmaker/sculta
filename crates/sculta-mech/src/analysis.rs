@@ -159,6 +159,7 @@ fn drive_label(m: &Mechanism, s: f64) -> String {
 
 pub fn analyse(m: &Mechanism, run: &Run, settings: &Settings) -> Report {
     let mut warnings = m.warnings.clone();
+    warnings.extend(crate::hardware::report(m));
     let mm = m.unit_mm;
     let print_gap = settings.clearance.unwrap_or(0.3 / mm);
     let (dof, _) = m.mobility();
@@ -577,7 +578,8 @@ pub fn analyse(m: &Mechanism, run: &Run, settings: &Settings) -> Report {
         + couplings
             .iter()
             .map(|c| c.notes.iter().filter(|n| n.starts_with("ERROR")).count())
-            .sum::<usize>();
+            .sum::<usize>()
+        + warnings.iter().filter(|w| w.starts_with("ERROR")).count();
     Report {
         unit: unit_name(mm).into(),
         bodies: n,
@@ -1324,7 +1326,11 @@ impl Report {
             ));
         }
         for w in &self.warnings {
-            o.push_str(&format!("  note: {w}\n"));
+            if w.starts_with("ERROR") {
+                o.push_str(&format!("  {w}\n"));
+            } else {
+                o.push_str(&format!("  note: {w}\n"));
+            }
         }
         o
     }

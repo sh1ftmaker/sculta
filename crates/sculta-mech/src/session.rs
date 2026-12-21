@@ -403,6 +403,12 @@ impl Session {
         let mut scene = self.scene.clone();
         scene.strict_manifold = false;
         let mut warnings = Vec::new();
+        // Bought hardware (motors, steel shafts, marbles) is drawn but not printed.
+        for name in scene.part_names() {
+            if scene.get_part(&name).is_ok_and(|p| crate::hardware::vitamin_of(p).is_some()) {
+                scene.remove_part(&name).map_err(|e| e.to_string())?;
+            }
+        }
         let Some(m) = &self.mech else {
             return Ok((scene, warnings));
         };
