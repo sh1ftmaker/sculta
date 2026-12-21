@@ -1,0 +1,17 @@
+# Four-bar from link lengths, with a pen on the coupler: fourbar() builds the frame, crank, coupler
+# and rocker as printable links (each on its own layer where they would cross), declares the four
+# pivots and a full-turn drive, and traces the coupler point. Here a crank-rocker
+# (frame 40, crank 12, coupler 36, rocker 32; Grashof 12 + 40 < 32 + 36) with the pen 18 mm along
+# the coupler and 14 mm to its left draws an egg-shaped loop. check reports the Grashof class, the
+# transmission angle range and the curve; export -o curve.svg draws it 1:1 with the fixed pivots
+# marked, so a print of the drawing can be laid over the base. trace() adds a second path, from
+# the middle of the coupler (between its pins at (0, 12) and (30.79, 30.65) as modelled): every
+# coupler point draws a different curve.
+#
+# Print: PLA or PETG, 0.2 mm layers, 3 perimeters; every link flat, no supports. Printed apart and
+# pinned with M3 socket-head screws (ISO 4762) through 3.2 mm holes, threading into the 2.9 mm hole
+# of the lowest part at each pivot; check lists the lengths. The 3.2 mm pen hole takes a pencil
+# lead.
+units("mm")
+fb = fourbar(40, 12, 36, 32, point=(18, 14), angle=90, name="fb")
+trace(fb_coupler, point=(15.4, 21.32, 0), name="coupler_mid")

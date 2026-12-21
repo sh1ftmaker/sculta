@@ -224,6 +224,8 @@ pub struct Mechanism {
     pub length_scale: f64,
     pub springs: Vec<Spring>,
     pub warnings: Vec<String>,
+    /// Points whose paths `check` and `export -o path.svg` report.
+    pub traces: Vec<crate::decl::TraceDecl>,
 }
 
 fn fmt3(x: f64) -> String {
@@ -420,6 +422,7 @@ impl Mechanism {
             length_scale,
             springs: Vec::new(),
             warnings: decls.notes.clone(),
+            traces: decls.traces.clone(),
         };
 
         for d in &decls.drives {
