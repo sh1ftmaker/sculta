@@ -215,6 +215,8 @@ pub struct Mechanism {
     pub couplings: Vec<Coupling>,
     pub drives: Vec<Drive>,
     pub nvar: usize,
+    /// Joint of each variable; `usize::MAX` for a pin-in-slot contact parameter, which belongs
+    /// to no joint (see `extras.slots`).
     pub var_joint: Vec<usize>,
     /// Whether each variable is an angle (else a length).
     pub var_angular: Vec<bool>,
@@ -224,6 +226,8 @@ pub struct Mechanism {
     pub length_scale: f64,
     pub springs: Vec<Spring>,
     pub warnings: Vec<String>,
+    /// Gravity, forces, torques, pin-in-slot contacts and engagement windows.
+    pub extras: crate::loads::Extras,
 }
 
 fn fmt3(x: f64) -> String {
@@ -420,6 +424,7 @@ impl Mechanism {
             length_scale,
             springs: Vec::new(),
             warnings: decls.notes.clone(),
+            extras: Default::default(),
         };
 
         for d in &decls.drives {
@@ -490,6 +495,7 @@ impl Mechanism {
             let cpl = mech.resolve_coupling(c)?;
             mech.couplings.push(cpl);
         }
+        crate::loads::attach(&mut mech, &decls.loads)?;
         Ok(mech)
     }
 
@@ -1470,6 +1476,11 @@ impl Mechanism {
         !self.springs.is_empty() || self.joints.iter().any(|j| self.flex_stiffness(j).is_some())
     }
 
+    /// Whether gravity, forces or torques act (see `crate::loads`).
+    pub fn has_loads(&self) -> bool {
+        self.extras.has_potential()
+    }
+
     /// Energy terms as residuals: stored energy (N·mm) is half their sum of squares.
     pub fn soft_residuals(&self, q: &[f64], refs: &AngleRefs, out: &mut Vec<f64>) {
         out.clear();
@@ -1526,6 +1537,9 @@ impl Mechanism {
     /// is least (Gauss-Newton on the energy residuals, constrained to the constraint tangent
     /// space, then projected back onto the constraints).
     fn settle(&self, q: &mut [f64], free: &[usize], refs: &AngleRefs) {
+        if self.has_loads() || !self.extras.slots.is_empty() {
+            return crate::loads::statics::settle(self, q, free, refs);
+        }
         if free.is_empty() || !self.has_energy() {
             return;
         }
@@ -1629,7 +1643,7 @@ impl Mechanism {
         }
     }
 
-    fn soft_jacobian(
+    pub(crate) fn soft_jacobian(
         &self,
         q: &[f64],
         refs: &AngleRefs,
@@ -1793,11 +1807,14 @@ impl Mechanism {
             };
             out.push([th, 0.0, 0.0]);
         }
+        crate::loads::contact::push_refs(self, q, prev, &mut out);
         out
     }
 
-    fn empty_refs(&self) -> AngleRefs {
-        vec![[0.0; 3]; self.couplings.len() + self.springs.len()]
+    pub(crate) fn empty_refs(&self) -> AngleRefs {
+        let mut r = vec![[0.0; 3]; self.couplings.len() + self.springs.len()];
+        r.extend(self.extras.rest_refs());
+        r
     }
 
     /// Constraint residuals (all in length units).
@@ -1892,9 +1909,10 @@ impl Mechanism {
                 }
             }
         }
+        crate::loads::contact::residuals(self, q, &t, refs, out);
     }
 
-    fn step_size(&self, var: usize) -> f64 {
+    pub(crate) fn step_size(&self, var: usize) -> f64 {
         if self.var_angular[var] {
             1e-7
         } else {
@@ -1903,7 +1921,7 @@ impl Mechanism {
     }
 
     /// Numeric Jacobian of the residuals over `cols`.
-    fn jacobian(&self, q: &[f64], refs: &AngleRefs, cols: &[usize], r0: &[f64]) -> Vec<Vec<f64>> {
+    pub(crate) fn jacobian(&self, q: &[f64], refs: &AngleRefs, cols: &[usize], r0: &[f64]) -> Vec<Vec<f64>> {
         let mut jac = vec![vec![0.0; cols.len()]; r0.len()];
         let mut qq = q.to_vec();
         let mut rp = Vec::new();
@@ -2092,16 +2110,20 @@ pub struct Run {
     /// Residual of the modelled pose before solving (non-zero when a loop doesn't close).
     pub rest_residual: f64,
     pub assembled_at_rest: bool,
+    /// Angle refs (coupling, spring and engagement state) after each frame.
+    pub refs: Vec<AngleRefs>,
 }
 
 impl Mechanism {
-    fn drive_values(&self, s: f64) -> Vec<f64> {
+    pub(crate) fn drive_values(&self, s: f64) -> Vec<f64> {
         self.drives.iter().map(|d| d.value(s)).collect()
     }
 
     fn max_angle_jump(&self, a: &AngleRefs, b: &AngleRefs) -> f64 {
+        // Engagement states (after couplings and springs) jump by design.
         a.iter()
             .zip(b)
+            .take(self.couplings.len() + self.springs.len())
             .flat_map(|(x, y)| (0..3).map(move |i| (x[i] - y[i]).abs()))
             .fold(0.0, f64::max)
     }
@@ -2195,6 +2217,7 @@ impl Mechanism {
             q: q.clone(),
             residual: 0.0,
         });
+        out.refs.push(refs.clone());
         for k in 1..=samples {
             let s = k as f64 / samples as f64;
             let target = self.drive_values(s);
@@ -2232,8 +2255,40 @@ impl Mechanism {
                 q: q.clone(),
                 residual: last,
             });
+            out.refs.push(refs.clone());
         }
         out
+    }
+
+    /// Solve the pose with the drives moved from their values in `q` to `target`, starting from
+    /// the solved pose `q` with its angle refs. `None` when the mechanism binds on the way.
+    pub fn move_drives(
+        &self,
+        q: &[f64],
+        refs: &AngleRefs,
+        from: &[f64],
+        target: &[f64],
+    ) -> Option<(Vec<f64>, AngleRefs)> {
+        let mut q = q.to_vec();
+        let mut refs = refs.clone();
+        let n = self.steps_between(from, target);
+        for i in 1..=n {
+            let lerp = |k: usize| -> Vec<f64> {
+                from.iter()
+                    .zip(target)
+                    .map(|(a, b)| a + (b - a) * k as f64 / n as f64)
+                    .collect()
+            };
+            self.advance(&mut q, &mut refs, &lerp(i - 1), &lerp(i), 0)
+                .ok()?;
+        }
+        Some((q, refs))
+    }
+
+    /// The pose at path position `s`, continuing from a solved pose (`q`, `refs`).
+    pub fn pose_at(&self, q: &[f64], refs: &AngleRefs, s: f64) -> Option<(Vec<f64>, AngleRefs)> {
+        let from: Vec<f64> = self.drives.iter().map(|d| q[d.var]).collect();
+        self.move_drives(q, refs, &from, &self.drive_values(s.clamp(0.0, 1.0)))
     }
 
     fn steps_between(&self, a: &[f64], b: &[f64]) -> usize {

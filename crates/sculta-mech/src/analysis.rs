@@ -126,6 +126,10 @@ pub struct Report {
     pub flexures: Vec<FlexReport>,
     pub springs: Vec<SpringReport>,
     pub effort: Option<Effort>,
+    /// Gravity, forces, slots, engagement windows and mechanical advantage (see `crate::loads`).
+    pub loads: Option<crate::loads::report::LoadsReport>,
+    /// Discrete changes along the run, in path order.
+    pub events: Vec<crate::loads::events::Event>,
     pub warnings: Vec<String>,
     pub issues: usize,
 }
@@ -168,7 +172,13 @@ pub fn analyse(m: &Mechanism, run: &Run, settings: &Settings) -> Report {
         .map(|d| m.joints[d.joint].name.clone())
         .collect();
     if dof > m.drives.len() {
-        warnings.push(if m.has_energy() {
+        warnings.push(if m.has_loads() {
+            format!(
+                "{} degree(s) of freedom but {} drive(s): the undriven motion settles under the loads, springs and flexures",
+                dof,
+                m.drives.len()
+            )
+        } else if m.has_energy() {
             format!(
                 "{} degree(s) of freedom but {} drive(s): the undriven motion settles where the springs and flexures balance",
                 dof,
@@ -567,7 +577,11 @@ pub fn analyse(m: &Mechanism, run: &Run, settings: &Settings) -> Report {
         });
     }
 
-    let (springs, effort) = spring_reports(m, run, &jvals, print_gap);
+    let (springs, mut effort) = spring_reports(m, run, &jvals, print_gap);
+    let extra = crate::loads::report::analyse(m, run);
+    if extra.effort.is_some() {
+        effort = extra.effort;
+    }
 
     let issues = collisions.len()
         + springs.iter().filter(|s| !s.ok).count()
@@ -577,7 +591,8 @@ pub fn analyse(m: &Mechanism, run: &Run, settings: &Settings) -> Report {
         + couplings
             .iter()
             .map(|c| c.notes.iter().filter(|n| n.starts_with("ERROR")).count())
-            .sum::<usize>();
+            .sum::<usize>()
+        + extra.report.as_ref().map_or(0, |r| r.issues);
     Report {
         unit: unit_name(mm).into(),
         bodies: n,
@@ -596,6 +611,8 @@ pub fn analyse(m: &Mechanism, run: &Run, settings: &Settings) -> Report {
         flexures,
         springs,
         effort,
+        loads: extra.report,
+        events: extra.events,
         warnings,
         issues,
     }
@@ -1312,7 +1329,9 @@ impl Report {
                 o.push_str(&format!("    {n}\n"));
             }
         }
-        if let Some(e) = &self.effort {
+        // With loads, crate::loads::report writes the effort line instead.
+        let loaded = self.loads.as_ref().is_some_and(|l| !l.drives.is_empty());
+        if let (Some(e), false) = (&self.effort, loaded) {
             o.push_str(&format!(
                 "  effort to drive {}: up to {} {} (at {}), stored energy {} N·mm at the end (peak {})\n",
                 e.drive,
@@ -1323,6 +1342,7 @@ impl Report {
                 fmt(e.stored_peak)
             ));
         }
+        crate::loads::report::write(self.loads.as_ref(), &self.events, &mut o);
         for w in &self.warnings {
             o.push_str(&format!("  note: {w}\n"));
         }

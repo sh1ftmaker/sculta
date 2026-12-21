@@ -224,6 +224,8 @@ pub struct Decls {
     /// Design notes from helper functions (gear_train), shown with the report.
     pub notes: Vec<String>,
     pub settings: Settings,
+    /// Gravity, masses, forces, torques, slots, engagement windows and advantage queries.
+    pub loads: crate::loads::LoadDecls,
 }
 
 thread_local! {

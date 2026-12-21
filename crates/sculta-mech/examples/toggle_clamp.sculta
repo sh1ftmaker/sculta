@@ -1,0 +1,65 @@
+# Push-pull toggle clamp: the handle swings 113° from open, pushing a plunger 23.6 mm through a
+# link; the handle's pin passes 3° over dead centre and the handle comes to rest against a stop
+# block, so the work's push-back locks it shut instead of opening it. check reports the
+# mechanical advantage along the stroke (it rises steeply toward dead centre), the plunger force
+# for a 20 N push at the grip, and the handle torque needed against a 40 N reaction from the
+# work.
+#
+# Print: PETG (or PLA), 0.2 mm layers, 0.4 mm nozzle, every part flat on its largest face, no
+# supports. Print the four parts apart; they are modelled with 0.3 mm clearance between layers.
+# Hardware: 3x M3x12 screws: the handle's pivot from under the base, threading into the handle;
+# one through the link into the handle (pin A) and one through the link into the plunger
+# (pin B). Use washers between moving layers. Glue or screw a rubber pad on the plunger's tip.
+units("mm")
+ra = 15        # handle pivot to pin A
+lk = 30        # link, pin A to pin B
+grip = 70      # handle pivot to where the hand pushes
+open_deg = 110 # pin A's angle in the open (modelled) pose
+over = 3       # degrees past dead centre at the stop
+gap = 0.3
+z1 = gap       # handle and plunger layer
+z2 = 5 + 2 * gap   # link layer
+
+ax = ra * cos(rad(open_deg))
+ay = ra * sin(rad(open_deg))
+bx = ax + sqrt(lk * lk - ay * ay)
+la = deg(atan2(-ay, bx - ax))
+gd = open_deg + 90
+# Stop block: beside the closed handle (grip at gd - open_deg - over), 30 mm out, its face
+# 0.3 mm from the handle's 12 mm wide bar.
+ge = rad(gd - open_deg - over)
+sx = 30 * cos(ge) + (6 + gap + 3) * sin(ge)
+sy = 30 * sin(ge) - (6 + gap + 3) * cos(ge)
+
+base = box(100, 70, 4, at=(32, 12, -2))
+  | add(box(50, 4, 5 + gap, z0=0, at=(55, 7.3, 0)))
+  | add(box(50, 4, 5 + gap, z0=0, at=(55, -7.3, 0)))
+  | add(box(6, 14, 5 + gap, z0=0, rot=(0, 0, -over), at=(sx, sy, 0)))
+  | cut(cyl(1.6, 20))
+
+handle = cyl(7, 5, z0=z1)
+  | add(box(ra, 10, 5, z0=z1, rot=(0, 0, open_deg), at=(ax / 2, ay / 2, 0)))
+  | add(cyl(5, 5, z0=z1, at=(ax, ay, 0)))
+  | add(box(grip, 12, 5, z0=z1, rot=(0, 0, gd), at=(grip / 2 * cos(rad(gd)), grip / 2 * sin(rad(gd)), 0)))
+  | add(cyl(6, 5, z0=z1, at=(grip * cos(rad(gd)), grip * sin(rad(gd)), 0)))
+  | cut(cyl(1.4, 20))
+  | cut(cyl(1.4, 20, at=(ax, ay, 0)))
+
+link = box(lk, 8, 4, z0=z2, rot=(0, 0, la), at=((ax + bx) / 2, ay / 2, 0))
+  | add(cyl(4, 4, z0=z2, at=(ax, ay, 0)))
+  | add(cyl(4, 4, z0=z2, at=(bx, 0, 0)))
+  | cut(cyl(1.6, 20, at=(ax, ay, 0)))
+  | cut(cyl(1.6, 20, at=(bx, 0, 0)))
+
+plunger = box(40, 10, 5, z0=z1, at=(bx + 20, 0, 0))
+  | add(cyl(5, 5, z0=z1, at=(bx, 0, 0)))
+  | cut(cyl(1.4, 20, at=(bx, 0, 0)))
+
+revolute(handle, base, at=(0, 0, 0), range=(-(open_deg + over), 0))
+revolute(link, handle, at=(ax, ay, 0))
+slider(plunger, base, axis="x", range=(0, 30))
+revolute(link, plunger, at=(bx, 0, 0), name="pin_b")
+drive(handle, range=(0, -(open_deg + over)))
+
+force(plunger, (-40, 0, 0), name="work")
+advantage(handle, plunger, arm=grip, hand=20)
