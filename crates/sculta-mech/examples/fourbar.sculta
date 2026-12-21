@@ -1,10 +1,29 @@
-# Crank-rocker four-bar linkage (Grashof: 10 + 40 <= 35 + 30), driven by a full crank turn.
+# Four-bar linkage (crank-rocker; Grashof: 10 + 40 <= 35 + 30). One full turn of the short crank
+# rocks the rocker through 40°.
+#
+# Print: PLA, 0.2 mm layers, no supports. Four parts, printed apart: crank, rocker and coupler
+#   lie flat as modelled; print the base upside down (top face on the bed) so its screw
+#   counterbores open upward.
+# Hardware: 4x M3x8 socket-head screws, 4x M3 washers (0.5 mm).
+# Assemble: 1. Crank and rocker sit on the base with a washer under each; screw them on from
+#   underneath (the screw turns in the base's 3.2 mm hole and threads into the link's 2.9 mm hole).
+#   2. Lay the coupler on top with a washer at each end and screw it into crank and rocker from above.
 units("mm")
+# Pivot-to-pivot lengths: ground L1, crank L2, coupler L3, rocker L4.
 L1 = 40
 L2 = 10
 L3 = 35
 L4 = 30
-th = pi/2
+th = pi/2          # crank angle in the modelled pose
+t = 4              # link thickness
+w = 8              # link width
+gap = 0.5          # washer between stacked parts
+base_t = 7         # base plate thickness
+m3_clear = 3.2     # M3 clearance hole (diameter)
+m3_tap = 2.9       # M3 self-tapping hole (diameter)
+head_d = 6.2       # counterbore for an M3 socket head (5.5 mm)
+head_h = 3
+
 bx = L2*cos(th)
 by = L2*sin(th)
 # Coupler pin C: intersection of |C-B| = L3 and |C-D| = L4, upper branch.
@@ -16,10 +35,14 @@ hh = sqrt(L3*L3 - a*a)
 cx = bx + a*dx/dd - hh*dy/dd
 cy = by + a*dy/dd + hh*dx/dd
 
-base = box(64, 24, 3, at=(20, 0, -5))
-crank = link(L2, rot=(0, 0, deg(th)))
-coupler = link(L3, rot=(0, 0, deg(atan2(cy - by, cx - bx))), at=(bx, by, 5))
-rocker = link(L4, rot=(0, 0, deg(atan2(cy, cx - L1))), at=(L1, 0, 10))
+# Crank and rocker turn on the base; the coupler rides one washer above them.
+zb = -t/2 - gap - base_t/2
+base = box(L1 + 24, 24, base_t, at=(L1/2, 0, zb))
+  | sub(cyl(m3_clear/2, base_t + 2, at=[(0, 0, zb), (L1, 0, zb)]))
+  | sub(cyl(head_d/2, 2*head_h, at=[(0, 0, zb - base_t/2), (L1, 0, zb - base_t/2)]))
+crank = link(L2, w, t, hole=m3_tap, rot=(0, 0, deg(th)))
+coupler = link(L3, w, t, hole=m3_clear, rot=(0, 0, deg(atan2(cy - by, cx - bx))), at=(bx, by, t + gap))
+rocker = link(L4, w, t, hole=m3_tap, rot=(0, 0, deg(atan2(cy, cx - L1))), at=(L1, 0, 0))
 
 revolute(crank, base, at=(0, 0, 0))
 revolute(coupler, crank, at=(bx, by, 0))
