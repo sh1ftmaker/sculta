@@ -130,6 +130,9 @@ pub struct Report {
     pub loads: Option<crate::loads::report::LoadsReport>,
     /// Discrete changes along the run, in path order.
     pub events: Vec<crate::loads::events::Event>,
+    /// Friction, when the script declares `friction(...)` (see `crate::friction`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub friction: Option<crate::friction::report::FrictionReport>,
     pub warnings: Vec<String>,
     pub issues: usize,
     /// Four-bar loops, slider strokes and traced paths.
@@ -378,7 +381,10 @@ pub fn analyse(m: &Mechanism, run: &Run, settings: &Settings) -> Report {
                 format!("{} : 1 ({dir} direction)", fmt(r))
             }
             CouplingModel::Crossed { ka, kb, .. } => {
-                notes.extend(c.notes.iter().cloned());
+                let ci = m.couplings.iter().position(|x| std::ptr::eq(x, c)).unwrap_or(0);
+                notes.extend(c.notes.iter().map(|n| {
+                    crate::friction::report::coupling_note(m, ci, n).unwrap_or_else(|| n.clone())
+                }));
                 format!("{} : 1 (crossed axes)", fmt((ka / kb).abs()))
             }
             CouplingModel::Table { .. } => {
@@ -600,6 +606,7 @@ pub fn analyse(m: &Mechanism, run: &Run, settings: &Settings) -> Report {
     }
     crate::drives::report_notes(m, settings, &joints, effort.as_ref(), &mut couplings);
     let linkage = crate::linkages::analyse(m, run, &poses, settings);
+    let friction = crate::friction::report::analyse(m, run);
 
     let issues = collisions.len()
         + springs.iter().filter(|s| !s.ok).count()
@@ -612,6 +619,7 @@ pub fn analyse(m: &Mechanism, run: &Run, settings: &Settings) -> Report {
             .map(|c| c.notes.iter().filter(|n| n.starts_with("ERROR")).count())
             .sum::<usize>()
         + extra.report.as_ref().map_or(0, |r| r.issues)
+        + friction.as_ref().map_or(0, |r| r.issues)
         + warnings.iter().filter(|w| w.starts_with("ERROR")).count();
     Report {
         unit: unit_name(mm).into(),
@@ -633,6 +641,7 @@ pub fn analyse(m: &Mechanism, run: &Run, settings: &Settings) -> Report {
         effort,
         loads: extra.report,
         events: extra.events,
+        friction,
         warnings,
         issues,
         linkage,
@@ -1377,6 +1386,7 @@ impl Report {
             ));
         }
         crate::loads::report::write(self.loads.as_ref(), &self.events, &mut o);
+        crate::friction::report::write(self.friction.as_ref(), &mut o);
         o.push_str(&self.linkage.text());
         for w in &self.warnings {
             if w.starts_with("ERROR") {

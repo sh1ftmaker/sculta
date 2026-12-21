@@ -11,6 +11,7 @@ pub mod compliant;
 pub mod decl;
 pub mod drives;
 pub mod ext;
+pub mod friction;
 pub mod gears;
 pub mod glb_anim;
 pub mod hardware;

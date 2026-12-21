@@ -122,7 +122,7 @@ fn sig(x: f64) -> String {
 
 /// Size of the loads in N·mm (weights and forces over the mechanism's size, torques), so that
 /// efforts far below it read as zero.
-fn load_scale(m: &Mechanism) -> f64 {
+pub(crate) fn load_scale(m: &Mechanism) -> f64 {
     let x = &m.extras;
     let mut f = x.forces.iter().map(|f| f.force.len()).sum::<f64>();
     if let Some(g) = &x.gravity {

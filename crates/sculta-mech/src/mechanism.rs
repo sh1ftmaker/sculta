@@ -234,6 +234,8 @@ pub struct Mechanism {
     pub extras: crate::loads::Extras,
     /// Points whose paths `check` and `export -o path.svg` report.
     pub traces: Vec<crate::decl::TraceDecl>,
+    /// Friction, when the script declares `friction(...)`.
+    pub friction: Option<crate::friction::model::Friction>,
 }
 
 fn fmt3(x: f64) -> String {
@@ -432,6 +434,7 @@ impl Mechanism {
             warnings: decls.notes.clone(),
             extras: Default::default(),
             traces: decls.traces.clone(),
+            friction: None,
         };
 
         for d in &decls.drives {
@@ -503,6 +506,7 @@ impl Mechanism {
             mech.couplings.push(cpl);
         }
         crate::loads::attach(&mut mech, &decls.loads)?;
+        crate::friction::model::attach(&mut mech, decls)?;
         Ok(mech)
     }
 
@@ -1515,10 +1519,16 @@ impl Mechanism {
 
     /// Energy terms as residuals: stored energy (N·mm) is half their sum of squares.
     pub fn soft_residuals(&self, q: &[f64], refs: &AngleRefs, out: &mut Vec<f64>) {
-        out.clear();
         let t = self.transforms(q);
+        self.soft_residuals_with(q, &t, refs, out);
+    }
+
+    /// [`Self::soft_residuals`] with the body transforms given (they may differ from
+    /// `transforms(q)`: friction moves parts rigidly to measure joint reactions).
+    pub fn soft_residuals_with(&self, q: &[f64], t: &[Rigid], refs: &AngleRefs, out: &mut Vec<f64>) {
+        out.clear();
         let mm = self.unit_mm;
-        let vals = self.joint_values(q, &t);
+        let vals = self.joint_values(q, t);
         for (j, v) in self.joints.iter().zip(&vals) {
             if let Some(k) = self.flex_stiffness(j) {
                 let d = if j.kind.is_angular() { *v } else { v * mm };
@@ -1528,7 +1538,7 @@ impl Mechanism {
         let nc = self.couplings.len();
         for (si, s) in self.springs.iter().enumerate() {
             let prev = refs.get(nc + si).map(|r| r[0]).unwrap_or(0.0);
-            let d = self.spring_value(s, &t, prev);
+            let d = self.spring_value(s, t, prev);
             match &s.model {
                 SpringModel::Linear { k, .. } => out.push(k.sqrt() * d * mm),
                 SpringModel::Torsion { k, .. } => out.push(k.sqrt() * d),
@@ -1568,6 +1578,13 @@ impl Mechanism {
     pub fn energy(&self, q: &[f64], refs: &AngleRefs) -> f64 {
         let mut r = Vec::new();
         self.soft_residuals(q, refs, &mut r);
+        0.5 * r.iter().map(|x| x * x).sum::<f64>()
+    }
+
+    /// [`Self::energy`] with the body transforms given.
+    pub fn energy_with(&self, q: &[f64], t: &[Rigid], refs: &AngleRefs) -> f64 {
+        let mut r = Vec::new();
+        self.soft_residuals_with(q, t, refs, &mut r);
         0.5 * r.iter().map(|x| x * x).sum::<f64>()
     }
 
@@ -1777,7 +1794,7 @@ impl Mechanism {
             .collect()
     }
 
-    fn coupling_angles(&self, c: &CouplingModel, t: &[Rigid], prev: &[f64; 3]) -> [f64; 3] {
+    pub(crate) fn coupling_angles(&self, c: &CouplingModel, t: &[Rigid], prev: &[f64; 3]) -> [f64; 3] {
         if let CouplingModel::Rolling {
             a, b, ca, cb, n, ..
         } = c
@@ -1859,8 +1876,14 @@ impl Mechanism {
 
     /// Constraint residuals (all in length units).
     pub fn residuals(&self, q: &[f64], refs: &AngleRefs, out: &mut Vec<f64>) {
-        out.clear();
         let t = self.transforms(q);
+        self.residuals_with(q, &t, refs, out);
+    }
+
+    /// [`Self::residuals`] with the body transforms given (they may differ from
+    /// `transforms(q)`: friction moves parts rigidly to measure joint reactions).
+    pub fn residuals_with(&self, q: &[f64], t: &[Rigid], refs: &AngleRefs, out: &mut Vec<f64>) {
+        out.clear();
         let l = self.length_scale;
         for &ji in &self.loops {
             let j = &self.joints[ji];
@@ -1910,11 +1933,11 @@ impl Mechanism {
         for (c, prev) in self.couplings.iter().zip(refs) {
             match &c.model {
                 CouplingModel::Rolling { ra, rb, s, .. } => {
-                    let [a, b, cc] = self.coupling_angles(&c.model, &t, prev);
+                    let [a, b, cc] = self.coupling_angles(&c.model, t, prev);
                     out.push(ra * (a - cc) + s * rb * (b - cc));
                 }
                 CouplingModel::Crossed { ka, kb, .. } => {
-                    let [a, b, _] = self.coupling_angles(&c.model, &t, prev);
+                    let [a, b, _] = self.coupling_angles(&c.model, t, prev);
                     out.push(ka * a + kb * b);
                 }
                 CouplingModel::Table {
@@ -1947,10 +1970,10 @@ impl Mechanism {
                     let r = q[*vb] - ratio * q[*va] - offset;
                     out.push(if *b_angular { r * l } else { r });
                 }
-                CouplingModel::Click(k) => out.push(k.residual(q, &t, prev[0]) * l),
+                CouplingModel::Click(k) => out.push(k.residual(q, t, prev[0]) * l),
             }
         }
-        crate::loads::contact::residuals(self, q, &t, refs, out);
+        crate::loads::contact::residuals(self, q, t, refs, out);
     }
 
     pub(crate) fn step_size(&self, var: usize) -> f64 {
