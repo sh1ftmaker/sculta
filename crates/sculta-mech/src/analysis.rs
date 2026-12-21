@@ -1142,6 +1142,14 @@ fn belt_notes(
             ));
         }
     }
+    let kinds: Vec<String> = tags_a.iter().chain(&tags_b).map(|t| t.0.clone()).collect();
+    notes.extend(pulley::profile_notes(&kinds, r1, r2, c, crossed, wrap, mm));
+    if let Some(chain) = kinds
+        .iter()
+        .find_map(|k| crate::hardware::chain_notes(k, r1, r2, c, mm))
+    {
+        notes.extend(chain);
+    }
     if c < 1.5 * (r1 + r2) {
         notes.push("pulleys nearly touch: leave room for the belt".into());
     }

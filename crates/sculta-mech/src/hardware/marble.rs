@@ -280,6 +280,9 @@ pub struct ScrewSpec {
     /// Ball to guide slot walls (each side).
     pub slot_gap: f64,
     pub wall: f64,
+    /// Tube extensions below the screw's base and above its top.
+    pub below: f64,
+    pub above: f64,
     pub mm: f64,
 }
 
@@ -469,16 +472,31 @@ pub fn archimedes_screw(p: &ScrewSpec, op_id: u32) -> Result<(PolyMesh, Vec<Stri
     }
     mesh.tag_all_faces(&crate::bevel::screw_tag(g.hand * g.lead));
     let (_, room) = g.rest(1.0, p.gap);
-    let notes = vec![format!(
-        "Archimedes screw: lifts {} mm per turn ({} the drive for {} hand), {} mm marble rides at radius {} mm with {} mm to spare above it",
-        fmt(g.lead * mm),
-        if g.hand > 0.0 { "turn it clockwise seen from above (negative" } else { "turn it anticlockwise seen from above (positive" },
-        if g.hand > 0.0 { "a right" } else { "a left" },
-        fmt(p.ball * mm),
-        fmt(g.rb * mm),
-        fmt(room * mm)
-    )
-    .replace(" the drive for", " drive) for")];
+    let (zi, zo, top) = tube_windows(p);
+    let (turn, sign) = if g.hand > 0.0 {
+        ("clockwise", "negative")
+    } else {
+        ("anticlockwise", "positive")
+    };
+    let notes = vec![
+        format!(
+            "Archimedes screw ({} hand): lifts {} mm per turn turned {turn} seen from above ({sign} drive); a {} mm marble rides at radius {} mm with {} mm to spare above it",
+            if g.hand > 0.0 { "right" } else { "left" },
+            fmt(g.lead * mm),
+            fmt(p.ball * mm),
+            fmt(g.rb * mm),
+            fmt(room * mm)
+        ),
+        format!(
+            "marble tube: inlet sill at z {} (marble centre {} on flight 0), outlet sill at z {} (centre {} on flight {}), in the screw's frame; the outlet opens toward {}y",
+            fmt(zi * mm),
+            fmt((zi + g.r + 0.5 / mm) * mm),
+            fmt(zo * mm),
+            fmt((zo + g.r + 0.5 / mm) * mm),
+            top,
+            if g.hand > 0.0 { "-" } else { "+" }
+        ),
+    ];
     Ok((mesh, notes))
 }
 
@@ -545,64 +563,82 @@ fn keyhole(rc: f64, w: f64, xr: f64) -> Vec<(f64, f64)> {
     pts
 }
 
-/// The guide tube: a pipe around the screw with a slot along +X that keeps the marble from
-/// turning with the screw, an inlet window at the bottom and an outlet window `outlet` from the
-/// top. Extruded upright from 0 to `length`, so it prints without support (window tops are 45°).
-pub fn screw_tube(
-    p: &ScrewSpec,
-    inlet: Option<f64>,
-    outlet: Option<f64>,
-    op_id: u32,
-) -> Result<PolyMesh, String> {
+/// The guide tube: a pipe around the screw from `-below` to `length + above`, with a slot along
+/// +X that keeps the marble from turning with the screw, an inlet window through the slot's end
+/// wall at the bottom and an outlet at the top that opens sideways, the way the flight pushes
+/// the marble (toward -Y for a right-hand screw turned clockwise). It is a vertical extrusion,
+/// so it prints upright without support; the windows have 45° roofs.
+pub fn screw_tube(p: &ScrewSpec, op_id: u32) -> Result<PolyMesh, String> {
     let g = p.geom(p.pitch);
+    check_screw(p, &g)?;
+    let mm = p.mm;
     let ri = g.rt + p.tube_gap;
     let w = g.r + p.slot_gap;
     let xr = g.rb + g.r + p.slot_gap;
-    if xr <= ri + 0.5 / p.mm {
+    if xr <= ri + 0.5 / mm {
         return Err("the guide slot does not reach outside the tube; raise slot_gap".into());
     }
     let wall = p.wall;
     let outer = keyhole(ri + wall, w + wall, xr + wall);
     let inner = keyhole(ri, w, xr);
-    let mut tube = make_extrude_2d_with_holes(&outer, &[inner], 0.0, p.length, op_id)?;
-    // Windows through the slot's end wall: a rectangle with a 45° roof, in (y, z).
-    let window = |z0: f64, h: f64| -> Vec<(f64, f64)> {
+    let mut tube =
+        make_extrude_2d_with_holes(&outer, &[inner], -p.below, p.length + p.above, op_id)?;
+    let (zi, zo, _) = tube_windows(p);
+    let h = 2.0 * g.r + 1.0 / mm;
+    // A rectangle (a0..a1 wide, z0..z0+h) under a 45° roof, in the window's own plane.
+    let window = |a0: f64, a1: f64, z0: f64| -> Vec<(f64, f64)> {
+        let c = 0.5 * (a0 + a1);
         vec![
-            (-w, z0),
-            (w, z0),
-            (w, z0 + h),
-            (0.0, z0 + h + w),
-            (-w, z0 + h),
+            (a0, z0),
+            (a1, z0),
+            (a1, z0 + h),
+            (c, z0 + h + 0.5 * (a1 - a0)),
+            (a0, z0 + h),
         ]
     };
-    let h = 2.0 * g.r + 1.0 / p.mm;
-    let x0 = xr - 0.5 / p.mm;
-    let x1 = xr + wall + 1.0 / p.mm;
-    for z0 in [inlet, outlet].into_iter().flatten() {
-        let cut = prism(
-            &window(z0, h),
-            x0,
-            x1,
-            v(0.0, 1.0, 0.0),
-            v(0.0, 0.0, 1.0),
-            Vec3::ZERO,
-            op_id,
-        )?;
-        tube = boolean_op(&tube, &cut, BoolOp::Difference, None, op_id)?;
-    }
+    // Inlet: through the slot's end wall, in (y, z), cut along +X.
+    let inlet = prism(
+        &window(-w, w, zi),
+        xr - 0.5 / mm,
+        xr + wall + 1.0 / mm,
+        v(0.0, 1.0, 0.0),
+        v(0.0, 0.0, 1.0),
+        Vec3::ZERO,
+        op_id,
+    )?;
+    tube = boolean_op(&tube, &inlet, BoolOp::Difference, None, op_id)?;
+    // Outlet: in (x, z), cut from the slot's middle out through the side the flight pushes the
+    // marble toward (x × z = -y, so +w is -Y).
+    let reach = ri + wall + 1.0 / mm;
+    let (w0, w1) = if g.hand > 0.0 {
+        (0.0, reach)
+    } else {
+        (-reach, 0.0)
+    };
+    let outlet = prism(
+        &window(g.rb - g.r - 0.5 / mm, xr + wall + 1.0 / mm, zo),
+        w0,
+        w1,
+        v(1.0, 0.0, 0.0),
+        v(0.0, 0.0, 1.0),
+        Vec3::ZERO,
+        op_id,
+    )?;
+    tube = boolean_op(&tube, &outlet, BoolOp::Difference, None, op_id)?;
     Ok(tube)
 }
 
-/// Window bottom heights for the tube: the inlet sill just under a marble on flight 0, the
-/// outlet under one on the last whole turn that fits below the top.
-pub fn tube_windows(p: &ScrewSpec) -> (f64, f64) {
+/// Window sill heights for the tube (screw frame) and the outlet's flight number: the inlet sill
+/// just under a marble on flight 0, the outlet under one on the last whole turn that fits below
+/// the top.
+pub fn tube_windows(p: &ScrewSpec) -> (f64, f64, f64) {
     let g = p.geom(p.pitch);
     let (z0, _) = g.rest(0.0, p.gap);
     let top_turn = ((p.length - 2.0 * g.r - 2.0 / p.mm) / g.pitch)
         .floor()
         .max(1.0);
     let (z1, _) = g.rest(top_turn, p.gap);
-    (z0 - g.r - 0.5 / p.mm, z1 - g.r - 0.5 / p.mm)
+    (z0 - g.r - 0.5 / p.mm, z1 - g.r - 0.5 / p.mm, top_turn)
 }
 
 /// A support-free funnel: cone from `d_top` at height `h` down to the spout bore `d_out`, then

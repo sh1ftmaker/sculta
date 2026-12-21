@@ -145,6 +145,11 @@ pub fn sprocket(p: &SprocketSpec, op_id: u32) -> Result<(PolyMesh, f64), String>
         ));
     }
     let mut mesh = make_extrude_2d(&outline(p), 0.0, p.h, op_id)?;
+    // Only the toothed ring carries the pulley tag, so a drawn chain runs at its mid-plane. The
+    // tagged radius is z p / (2 pi): couplings then turn at the exact tooth ratio (a chain's
+    // mean speed ratio), and belt lengths from it give the link count.
+    let r_eff = p.z as f64 * pitch / (2.0 * PI);
+    mesh.tag_all_faces(&crate::pulley::pulley_tag(r_eff, &kind(c.id)));
     if p.hub_d > 0.0 && p.hub_h > 0.0 {
         if 0.5 * p.hub_d > root - 0.5 * s {
             return Err(format!(
@@ -166,16 +171,15 @@ pub fn sprocket(p: &SprocketSpec, op_id: u32) -> Result<(PolyMesh, f64), String>
         let cut = make_extrude_2d(&bore_outline(p.bore, p.dflat), -s, top, op_id)?;
         mesh = boolean_op(&mesh, &cut, BoolOp::Difference, None, op_id)?;
     }
-    mesh.tag_all_faces(&crate::pulley::pulley_tag(rp, &kind(c.id)));
     Ok((mesh, rp))
 }
 
-/// Teeth on a sprocket of pitch radius `r` (model units) for chain pitch `p` (model units).
+/// Teeth on a sprocket whose tagged radius is `r` (= z p / (2 pi), model units).
 pub fn teeth_of(r: f64, p: f64) -> f64 {
-    PI / (0.5 * p / r).clamp(-1.0, 1.0).asin()
+    2.0 * PI * r / p
 }
 
-/// Notes for a chain run between sprockets of pitch radii r1, r2 at centre distance c (model
+/// Notes for a chain run between sprockets of tagged radii r1, r2 at centre distance c (model
 /// units): link count (whole, even), chordal speed ripple, wrap.
 pub fn notes(chain: &Chain, r1: f64, r2: f64, c: f64, mm: f64) -> Vec<String> {
     let mut out = Vec::new();

@@ -87,10 +87,12 @@ bought parts are drawn and checked but left out of print exports and listed by c
       a fin down to z=base (base=false for none). check: slope >= 3°, clearance 1-2 mm
   archimedes_screw(d=40mm, pitch=, length=100mm, ball=16mm, part="screw", turn=0, core=,
       flight=1.6mm, starts=1, hand="right", bore=, dflat=, gap=0.5mm, tube_gap=1mm,
-      slot_gap=0.75mm, wall=2mm)            marble lift on +Z from 0. part "screw" (flat-topped
-      flight, 45° underside, tagged as a lead screw), "tube" (guide tube with a slot on +X and
-      inlet/outlet windows), "marble" (a marble resting on flight number turn= at the slot).
-      lead_screw(screw, marble) lifts the marble; turn the screw clockwise (negative) to lift
+      slot_gap=0.75mm, wall=2mm, below=1.5mm, above=1.5mm)
+      marble lift on +Z from 0. part "screw" (flat-topped flight, 45° underside, tagged as a
+      lead screw), "tube" (guide tube from -below to length+above, slot on +X, inlet window
+      through the slot end at flight 0, outlet opening sideways at the top), "marble" (a marble
+      resting on flight turn= in the slot). lead_screw(screw, marble) lifts the marble: turn a
+      right-hand screw clockwise (negative). check gives the window heights for the tracks
   funnel(d_top, d_out, h, wall=1.6mm, spout=5mm, ball=16mm)   support-free funnel, spout down"#;
 
 pub const AREA: Area = Area {
@@ -158,6 +160,17 @@ fn notes(lines: Vec<String>) {
     for l in lines {
         note(l);
     }
+}
+
+/// Prefix notes with the script line, keeping "ERROR " first so the note still counts.
+fn with_line(lines: Vec<String>, line: usize) -> Vec<String> {
+    lines
+        .into_iter()
+        .map(|l| match l.strip_prefix("ERROR ") {
+            Some(rest) => format!("ERROR line {line}: {rest}"),
+            None => format!("line {line}: {l}"),
+        })
+        .collect()
 }
 
 /// A keyword that may be a number or a string (flats=1, flats="hex").
@@ -335,7 +348,7 @@ fn dispatch(scene: &mut Scene, name: &str, args: &ExtArgs, mm: f64) -> Result<Ex
             let length = num(args, 2, &["length"], Some(mmu(10.0)))?;
             let chamfer = num(args, 99, &["chamfer"], Some(mmu(0.4)))?;
             let teardrop = teardrop_dir(args, Vec3::Z, Vec3::X, Vec3::Y)?;
-            if gap * mm < 0.1 {
+            if gap > 0.0 && gap * mm < 0.1 {
                 note(format!(
                     "line {}: bushing gap {} mm (radial) is tight for a printed bore; 0.15-0.25 mm turns freely",
                     args.line,
@@ -660,11 +673,7 @@ fn dispatch(scene: &mut Scene, name: &str, args: &ExtArgs, mm: f64) -> Result<Ex
                 mm,
             };
             let (m, n) = marble::marble_track(&t, args.op_id)?;
-            notes(
-                n.into_iter()
-                    .map(|l| format!("line {}: {l}", args.line))
-                    .collect(),
-            );
+            notes(with_line(n, args.line));
             mesh(m)
         }
         "archimedes_screw" => {
@@ -672,7 +681,8 @@ fn dispatch(scene: &mut Scene, name: &str, args: &ExtArgs, mm: f64) -> Result<Ex
                 args,
                 &[
                     "d", "pitch", "length", "ball", "part", "turn", "core", "flight", "starts",
-                    "hand", "bore", "dflat", "gap", "tube_gap", "slot_gap", "wall",
+                    "hand", "bore", "dflat", "gap", "tube_gap", "slot_gap", "wall", "below",
+                    "above",
                 ],
                 true,
             )?;
@@ -700,6 +710,8 @@ fn dispatch(scene: &mut Scene, name: &str, args: &ExtArgs, mm: f64) -> Result<Ex
                 tube_gap: num(args, 99, &["tube_gap"], Some(mmu(1.0)))?,
                 slot_gap: num(args, 99, &["slot_gap"], Some(mmu(0.75)))?,
                 wall: num(args, 99, &["wall"], Some(mmu(2.0)))?,
+                below: num(args, 99, &["below"], Some(mmu(1.5)))?,
+                above: num(args, 99, &["above"], Some(mmu(1.5)))?,
                 mm,
             };
             p.pitch = match args.get(1, &["pitch"]) {
@@ -716,10 +728,7 @@ fn dispatch(scene: &mut Scene, name: &str, args: &ExtArgs, mm: f64) -> Result<Ex
                     notes(n);
                     mesh(m)
                 }
-                "tube" => {
-                    let (zi, zo) = marble::tube_windows(&p);
-                    mesh(marble::screw_tube(&p, Some(zi), Some(zo), args.op_id)?)
-                }
+                "tube" => mesh(marble::screw_tube(&p, args.op_id)?),
                 "marble" => {
                     let turn = num(args, 99, &["turn"], Some(0.0))?;
                     mesh(marble::screw_marble(&p, turn, args.op_id)?)
@@ -749,11 +758,7 @@ fn dispatch(scene: &mut Scene, name: &str, args: &ExtArgs, mm: f64) -> Result<Ex
                 mm,
                 args.op_id,
             )?;
-            notes(
-                n.into_iter()
-                    .map(|l| format!("line {}: {l}", args.line))
-                    .collect(),
-            );
+            notes(with_line(n, args.line));
             mesh(m)
         }
         _ => Err(format!("unknown hardware function '{name}'")),

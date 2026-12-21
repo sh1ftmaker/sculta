@@ -514,7 +514,9 @@ pub fn report(m: &Mechanism, seats: &[FoundSeat]) -> Vec<String> {
     let mut out = Vec::new();
     for st in seats {
         let part = &m.bodies[st.body].name;
-        let what = if st.kind == "bushing" {
+        let what = if st.kind == "bushing" && st.gap_mm == 0.0 {
+            format!("press-fit hole Ø{}", fmt(st.bore_mm))
+        } else if st.kind == "bushing" {
             format!(
                 "plain bushing Ø{} ({} mm radial gap)",
                 fmt(st.bore_mm),
@@ -532,14 +534,29 @@ pub fn report(m: &Mechanism, seats: &[FoundSeat]) -> Vec<String> {
             format!("{label} bearing seat ({fit})")
         };
         // Joints whose axis runs through this seat.
+        let linear = st.bearing().is_some_and(|b| b.linear);
         let carried: Vec<&str> = m
             .joints
             .iter()
-            .filter(|j| j.kind.is_angular() && !matches!(j.kind, crate::decl::JointKind::Ball))
+            .filter(|j| {
+                if linear {
+                    matches!(j.kind, crate::decl::JointKind::Slider)
+                } else {
+                    matches!(
+                        j.kind,
+                        crate::decl::JointKind::Revolute | crate::decl::JointKind::Cylindrical
+                    )
+                }
+            })
             .filter(|j| {
                 let par = j.axis.normalized().dot(st.axis).abs() > 0.999;
                 let off = sub(j.at, st.centre);
-                let radial = sub(off, mul(st.axis, off.dot(st.axis))).len();
+                // A slider's at= is only a reference point: any parallel slide runs in the seat.
+                let radial = if linear {
+                    0.0
+                } else {
+                    sub(off, mul(st.axis, off.dot(st.axis))).len()
+                };
                 let ground_seat = !m.joints.iter().any(|k| k.child == st.body);
                 let on_body = j.child == st.body
                     || j.parent == Some(st.body)

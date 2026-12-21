@@ -415,7 +415,7 @@ impl Extension for MechExtension {
                     .unwrap_or_else(|| "gt2".into())
                     .to_ascii_lowercase();
                 let spec = PulleySpec {
-                    z: if belt == "gt2" {
+                    z: if belt == "gt2" || pulley::belt_profile(&belt).is_some() {
                         count(args, 0, &["z", "teeth"], Some(20))?
                     } else {
                         0
