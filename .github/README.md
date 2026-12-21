@@ -49,6 +49,10 @@ MECH OK: 2 parts (2 moving), 2 joints, 1 DOF, 1 drive(s), 49 poses
   parts, print clearance, gear contact ratio and undercut, flexure strain in PLA, PETG or TPU, and
   the torque the drive needs against gravity and springs. Any issue gives exit code 1, so an agent
   can loop until `MECH OK`.
+- **Friction, PLA on PLA by default.** `friction()` adds Coulomb friction to the checks: the
+  drive effort while running and from rest, efficiency, whether a lead screw or worm holds its
+  load, and where a slide jams. Coefficients come from a sourced table; printed-on-printed
+  sliding values are marked as estimates.
 - **Made for FDM.** Print-in-place hinges, ball joints and U-joints that need no supports, snap
   fits, bistable switches and flexure stages. Seats and mounts fit real hardware: 608 bearings,
   M3 screws, NEMA 17 and 28BYJ-48 motors. Every example lists its print settings and assembly
@@ -73,7 +77,7 @@ MECH OK: 2 parts (2 moving), 2 joints, 1 DOF, 1 drive(s), 49 poses
   </tr>
 </table>
 
-These six are among the [39 printable examples](https://github.com/sh1ftmaker/sculta/tree/main/crates/sculta-mech/examples),
+These six are among the [41 printable examples](https://github.com/sh1ftmaker/sculta/tree/main/crates/sculta-mech/examples),
 which cover gears, linkages, cams and ratchets, compliant parts, print-in-place joints and
 hardware kits.
 
