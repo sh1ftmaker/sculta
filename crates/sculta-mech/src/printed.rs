@@ -5,6 +5,7 @@
 //! declaration that uses them (`click(...)`) and the checks can read it back wherever the part
 //! was moved or turned.
 
+pub mod ball;
 pub mod bistable;
 pub mod click;
 pub mod detent;
@@ -12,6 +13,7 @@ pub mod flexpar;
 pub mod geom2;
 pub mod ratchet;
 pub mod snap;
+pub mod ujoint;
 
 use crate::decl::{self, CouplingDecl, CouplingKind, FlexSpec, JointDecl, JointKind};
 use crate::ext::{allow, count, num, ref_name, string, Area};
@@ -34,6 +36,10 @@ pub const NAMES: &[&str] = &[
     "bistable",
     "flex_parallel",
     "flex_parallel_joints",
+    "ball_socket",
+    "ujoint_cross",
+    "ujoint_yoke",
+    "ujoint_joints",
     "click",
 ];
 
@@ -69,6 +75,18 @@ pub const SPEC: &str = r#"PRINTED PARTS (print flat on the bed, z = 0 up; everyt
   flex_parallel_joints(stage, base, mid=)  blade-slide joints (and the folded pair's 1:1 coupling) read from the
                                           stage block's data; drive the stage (for the double, its joint is the
                                           inner pair: the stage moves twice the joint value)
+  ball_socket(d, neck, cone, gap=0.35mm, retain=0.15mm, wall=2mm, neck_len=d/2, side="ball"|"socket", at=)
+                                          print-in-place ball (Ø d, cut flat 45° below its equator, neck Ø `neck` rising +Z)
+                                          and socket ring (lip `retain` inside the ball) for ball_joint(..., at=same at);
+                                          the origin is the ball centre, 0.707 x d/2 above the bed. Checks the cone limit
+                                          against `cone` (deg), the lip past the equator and the 45° overhangs
+  ujoint_cross(s, pin=0.18s, wall=, gap=0.3mm, material="petg", at=, rot=)
+  ujoint_yoke(s, side="a"|"b", pin=, wall=, gap=, shaft=0, at=, rot=)
+                                          print-in-place universal joint lying flat, shafts along X: an s-sized cross
+                                          with four blind holes, two yokes whose pins (axes leaning ±45°) point into it;
+                                          side "a" reaches toward -X, "b" toward +X; give all three the same s, pin,
+                                          wall, gap and placement. shaft= adds a square shaft that long
+  ujoint_joints(cross, a, b)              revolute joints for them: the cross turns in yoke a, yoke b on the cross
   click(follower, carrier, driver, name=)  the follower (pawl, snap hook, detent arm) bends on its flexure
                                           (declared from the part's data) only as far as the driver pushes it;
                                           reports lift, spring strain, forces and part checks
@@ -96,6 +114,9 @@ fn call(scene: &mut Scene, name: &str, args: &ExtArgs) -> Option<Result<ExtVal, 
         "bistable" => bistable_decl(scene, args, mm, mmu),
         "flex_parallel" => flex_parallel(args, mm, mmu),
         "flex_parallel_joints" => flex_parallel_joints(scene, args, mm),
+        "ball_socket" => ball_socket(args, mm, mmu),
+        "ujoint_cross" | "ujoint_yoke" => ujoint_part(name, args, mm, mmu),
+        "ujoint_joints" => ujoint_joints(scene, args, mm),
         "click" => click_decl(scene, args),
         _ => Err(format!("unknown printed-part function '{name}'")),
     })
@@ -546,6 +567,168 @@ fn flex_parallel_joints(scene: &mut Scene, args: &ExtArgs, mm: f64) -> Result<Ex
         Ok(())
     })?;
     Ok(ExtVal::Str(stage))
+}
+
+fn ujoint_part(
+    name: &str,
+    args: &ExtArgs,
+    mm: f64,
+    mmu: impl Fn(f64) -> f64,
+) -> Result<ExtVal, String> {
+    let mut keys = vec!["s", "pin", "wall", "gap", "material", "side", "shaft"];
+    keys.extend(crate::ext::PLACEMENT);
+    allow(args, &keys, true)?;
+    let s = num(args, 0, &["s"], None)?;
+    let rp = 0.5 * num(args, 99, &["pin"], Some((0.36 * s).max(mmu(2.4))))?;
+    let ta = num(args, 99, &["wall"], Some((0.22 * s).max(mmu(2.4))))?;
+    let uj = ujoint::UJoint {
+        s,
+        rp,
+        ta,
+        g: num(args, 99, &["gap"], Some(mmu(0.3)))?,
+        m: mmu(1.2).max(0.5 * rp),
+        tb: mmu(3.0).max(0.25 * s),
+        material: material(args)?,
+    };
+    uj.check(mm)?;
+    let mesh = if name == "ujoint_cross" {
+        if args.get(99, &["side"]).is_some() || args.get(99, &["shaft"]).is_some() {
+            return Err("ujoint_cross takes no side= or shaft= (those are for ujoint_yoke)".into());
+        }
+        let mut m = uj.cross(mm, args.op_id)?;
+        m.tag_all_faces(&uj.tag(mm));
+        m
+    } else {
+        let side = side_of(args, &["a", "b"])?;
+        let shaft = num(args, 99, &["shaft"], Some(0.0))?;
+        uj.yoke(&side, shaft.max(0.0), mm, args.op_id)?
+    };
+    Ok(ExtVal::Mesh(Arc::new(mesh)))
+}
+
+fn ujoint_joints(scene: &mut Scene, args: &ExtArgs, mm: f64) -> Result<ExtVal, String> {
+    allow(args, &["cross", "a", "b"], false)?;
+    let cross = ref_name(scene, args, 0, &["cross"], true)?.ok_or("the cross must be a part")?;
+    let a = ref_name(scene, args, 1, &["a"], true)?;
+    let b = ref_name(scene, args, 2, &["b"], true)?.ok_or("yoke b must be a part")?;
+    let mesh = scene.get_part(&cross).map_err(|e| e.to_string())?;
+    let i = find_info(mesh, "ujoint")
+        .ok_or_else(|| format!("'{cross}' is not a ujoint_cross(...) part"))?;
+    let mut nx = v(0.0, 0.0, 0.0);
+    for fi in 0..mesh.faces.len() {
+        if mesh.faces[fi].has_tag(ujoint::REF) {
+            let n = mesh.face_normal(fi);
+            nx = v(nx.x + n.x, nx.y + n.y, nx.z + n.z);
+        }
+    }
+    if nx.len() < 1e-12 {
+        return Err(format!(
+            "'{cross}': its reference face is gone (was it cut away?)"
+        ));
+    }
+    let nx = nx.normalized();
+    if nx.z.abs() > 1e-6 {
+        return Err(format!(
+            "'{cross}' is not lying flat: turn it only about Z so the pins keep their 45° lean"
+        ));
+    }
+    let bb = mesh.aabb();
+    let at = v(
+        0.5 * (bb.min.x + bb.max.x),
+        0.5 * (bb.min.y + bb.max.y),
+        bb.min.z + i.get("zc")?,
+    );
+    let (a1, a2) = ujoint::axes(nx.y.atan2(nx.x));
+    let rev = |name: &str, child: &str, parent: Option<String>, axis| JointDecl {
+        name: name.to_string(),
+        kind: JointKind::Revolute,
+        child: child.to_string(),
+        parent,
+        at,
+        axis,
+        range: None,
+        line: args.line,
+    };
+    let joints = [
+        rev(&cross, &cross, a, a1),
+        rev(&b, &b, Some(cross.clone()), a2),
+    ];
+    let uj = ujoint::UJoint {
+        s: i.get("s")?,
+        rp: i.get("rp")?,
+        ta: i.get("ta")?,
+        g: i.get("g")?,
+        m: i.get("m")?,
+        tb: i.get("tb")?,
+        material: i.str("mat").unwrap_or("petg").to_string(),
+    };
+    let yield_mpa = crate::materials::find(&uj.material)
+        .map(|m| m.yield_mpa)
+        .ok_or("unknown material")?;
+    let notes = uj.notes(&cross, mm, yield_mpa);
+    decl::with(|dc| {
+        for jd in &joints {
+            if dc
+                .joints
+                .iter()
+                .any(|j| j.child == jd.child || j.name == jd.name)
+            {
+                return Err(format!("'{}' already has a joint", jd.child));
+            }
+        }
+        dc.joints.extend(joints);
+        dc.notes.extend(notes);
+        Ok(())
+    })?;
+    Ok(ExtVal::Str(cross))
+}
+
+fn ball_socket(args: &ExtArgs, mm: f64, mmu: impl Fn(f64) -> f64) -> Result<ExtVal, String> {
+    if args.get(99, &["rot", "rotate"]).is_some() {
+        return Err(
+            "ball_socket keeps the ball axis vertical so nothing overhangs past 45°: place it with at= only"
+                .into(),
+        );
+    }
+    allow(
+        args,
+        &[
+            "d", "neck", "cone", "gap", "retain", "wall", "neck_len", "side", "at", "center", "z0",
+        ],
+        true,
+    )?;
+    let d = num(args, 0, &["d"], None)?;
+    let neck = num(args, 1, &["neck"], None)?;
+    let bs = ball::BallSocket {
+        r: 0.5 * d,
+        rn: 0.5 * neck,
+        gap: num(args, 99, &["gap"], Some(mmu(0.35)))?,
+        retain: num(args, 99, &["retain"], Some(mmu(0.15)))?,
+        wall: num(args, 99, &["wall"], Some(mmu(2.0)))?,
+        neck_len: num(args, 99, &["neck_len"], Some(0.5 * d))?,
+        cone: num(args, 2, &["cone"], Some(30.0))?.to_radians(),
+    };
+    if !(d > 0.0 && neck > 0.0 && neck < d) {
+        return Err("ball_socket needs d > neck > 0".into());
+    }
+    if neck * mm < 2.0 {
+        return Err(format!(
+            "a neck Ø{} mm is too thin to print and hold; use neck >= 2 mm",
+            fmt(neck * mm)
+        ));
+    }
+    let mesh = match side_of(args, &["ball", "socket"])?.as_str() {
+        "socket" => {
+            let notes = bs.notes(&format!("(line {})", args.line), mm);
+            decl::with(|dc| dc.notes.extend(notes));
+            bs.socket(args.op_id)?
+        }
+        _ => {
+            bs.limits()?;
+            bs.ball(args.op_id)?
+        }
+    };
+    Ok(ExtVal::Mesh(Arc::new(mesh)))
 }
 
 /// Design data with a flexure: (kind, data).
