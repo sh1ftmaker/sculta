@@ -1,0 +1,17 @@
+# Print-in-place folded double-parallelogram flexure stage: four PETG blades (30 x 0.8 mm, 6 mm
+# tall) guide the stage ±3 mm along Y with no sliding contact and no backlash. The outer pair
+# carries a middle bar, the inner pair runs back to the stage; their parasitic dips oppose, so
+# the stage moves in a straight line while the middle bar takes half the travel.
+#
+# Print: PETG, 0.2 mm layers, 0.4 mm nozzle, flat as modelled (z = 0 on the bed), no supports.
+# Base, middle bar, blades and stage print in place as one piece; the blades bend in XY, never
+# across layers. Screw the base down through its back bar.
+# Hardware: none.
+units("mm")
+
+stage = flex_parallel(30, 0.8, 6, 3) | add(box(4, 6, 4, z0=6))
+mid = flex_parallel(30, 0.8, 6, 3, side="mid")
+base = flex_parallel(30, 0.8, 6, 3, side="base")
+
+flex_parallel_joints(stage, base, mid=mid)
+drive(stage, range=(-1.5, 1.5))

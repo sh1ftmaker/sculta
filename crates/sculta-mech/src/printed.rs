@@ -8,6 +8,7 @@
 pub mod bistable;
 pub mod click;
 pub mod detent;
+pub mod flexpar;
 pub mod geom2;
 pub mod ratchet;
 pub mod snap;
@@ -31,6 +32,8 @@ pub const NAMES: &[&str] = &[
     "detent",
     "detent_arm",
     "bistable",
+    "flex_parallel",
+    "flex_parallel_joints",
     "click",
 ];
 
@@ -59,6 +62,13 @@ pub const SPEC: &str = r#"PRINTED PARTS (print flat on the bed, z = 0 up; everyt
                                           ends on the frame, middles through the shuttle (beam apexes centred on
                                           `at`, stacked along dir); the shuttle snaps along dir to about 2h. Declares
                                           the shuttle's slider if it has no joint. Bistable only if h/t >= 2.31
+  flex_parallel(l, t, w, travel, side="stage"|"mid"|"base", double=true, spacing=, gap=0.3mm, material="petg", at=, rot=)
+                                          parallelogram flexure stage built flat: blades along X (l x t, w tall) bending
+                                          in XY, stage travelling ±travel along Y; double = folded pair whose dips cancel.
+                                          The blocks only: the blades come from flex_parallel_joints
+  flex_parallel_joints(stage, base, mid=)  blade-slide joints (and the folded pair's 1:1 coupling) read from the
+                                          stage block's data; drive the stage (for the double, its joint is the
+                                          inner pair: the stage moves twice the joint value)
   click(follower, carrier, driver, name=)  the follower (pawl, snap hook, detent arm) bends on its flexure
                                           (declared from the part's data) only as far as the driver pushes it;
                                           reports lift, spring strain, forces and part checks
@@ -84,6 +94,8 @@ fn call(scene: &mut Scene, name: &str, args: &ExtArgs) -> Option<Result<ExtVal, 
         "detent" => detent_wheel(args, mm, mmu),
         "detent_arm" => detent_arm(args, mm, mmu),
         "bistable" => bistable_decl(scene, args, mm, mmu),
+        "flex_parallel" => flex_parallel(args, mm, mmu),
+        "flex_parallel_joints" => flex_parallel_joints(scene, args, mm),
         "click" => click_decl(scene, args),
         _ => Err(format!("unknown printed-part function '{name}'")),
     })
@@ -419,6 +431,121 @@ fn bistable_decl(
         Ok(())
     })?;
     Ok(ExtVal::Str(name))
+}
+
+fn flex_parallel(args: &ExtArgs, mm: f64, mmu: impl Fn(f64) -> f64) -> Result<ExtVal, String> {
+    let mut keys = vec![
+        "l", "t", "w", "travel", "side", "double", "spacing", "gap", "material",
+    ];
+    keys.extend(crate::ext::PLACEMENT);
+    allow(args, &keys, true)?;
+    let (l, t) = (num(args, 0, &["l"], None)?, num(args, 1, &["t"], None)?);
+    let st = flexpar::Stage {
+        l,
+        t,
+        w: num(args, 2, &["w"], None)?,
+        travel: num(args, 3, &["travel"], None)?,
+        gap: num(args, 99, &["gap"], Some(mmu(0.3)))?,
+        double: crate::ext::flag(args, &["double"], true)?,
+        s_in: num(args, 99, &["spacing"], Some((0.4 * l).max(mmu(8.0))))?,
+        m: mmu(2.0).max(2.0 * t),
+        bs: mmu(5.0).max(3.0 * t),
+        material: material(args)?,
+    };
+    st.check(mm)?;
+    let side = side_of(args, &["stage", "mid", "base"])?;
+    Ok(ExtVal::Mesh(Arc::new(st.mesh(&side, args.op_id)?)))
+}
+
+fn flex_parallel_joints(scene: &mut Scene, args: &ExtArgs, mm: f64) -> Result<ExtVal, String> {
+    allow(args, &["stage", "base", "mid"], false)?;
+    let stage = ref_name(scene, args, 0, &["stage"], true)?.ok_or("the stage must be a part")?;
+    let base = ref_name(scene, args, 1, &["base"], true)?;
+    let mid = ref_name(scene, args, 99, &["mid"], true)?;
+    let mesh = scene.get_part(&stage).map_err(|e| e.to_string())?;
+    let i = find_info(mesh, "flexpar")
+        .ok_or_else(|| format!("'{stage}' is not a flex_parallel(..., side=\"stage\") part"))?;
+    let pl = geom2::place(mesh, &i).map_err(|e| format!("'{stage}': {e}"))?;
+    let (first, second) = flexpar::layouts(&i)?;
+    let (l, t, w) = (i.get("l")?, i.get("t")?, i.get("w")?);
+    let material = i.str("mat").unwrap_or("petg").to_string();
+    let z = pl.dz + 0.5 * w;
+    let travel = pl.d((0.0, 1.0));
+    let joint = |child: &str, parent: Option<String>, lay: &flexpar::Layout| {
+        let at = pl.p(lay.at);
+        let d = pl.d((lay.sign, 0.0));
+        JointDecl {
+            name: child.to_string(),
+            kind: JointKind::BladeSlide(decl::BladeSpec {
+                l,
+                t,
+                w,
+                n: 2,
+                spacing: Some(lay.spacing),
+                dir: Some(v(d.0, d.1, 0.0)),
+                material: material.clone(),
+                slices: 8,
+            }),
+            child: child.to_string(),
+            parent,
+            at: v(at.0, at.1, z),
+            axis: v(travel.0, travel.1, 0.0),
+            range: Some((-lay.range, lay.range)),
+            line: args.line,
+        }
+    };
+    let mut joints = Vec::new();
+    let mut couplings = Vec::new();
+    let dip = |d: f64| 0.6 * d * d / l;
+    let d = i.get("travel")?;
+    let note = match (second, &mid) {
+        (Some(inner), Some(mid)) => {
+            joints.push(joint(mid, base, &first));
+            joints.push(joint(&stage, Some(mid.clone()), &inner));
+            couplings.push(CouplingDecl {
+                name: format!("{mid}~{stage}"),
+                kind: CouplingKind::Linear {
+                    ratio: 1.0,
+                    offset: 0.0,
+                },
+                a: mid.clone(),
+                b: stage.clone(),
+                line: args.line,
+            });
+            format!(
+                "flex_parallel '{stage}': folded double parallelogram; at ±{} mm the middle bar dips {} mm toward the base and the stage's own pair dips it back the same, so the stage runs straight to first order (the stage's joint value is half its travel)",
+                fmt(d * mm),
+                fmt(dip(0.5 * d) * mm)
+            )
+        }
+        (Some(_), None) => {
+            return Err("a double flex_parallel needs mid= (its side=\"mid\" part)".into())
+        }
+        (None, _) => {
+            joints.push(joint(&stage, base, &first));
+            format!(
+                "flex_parallel '{stage}': single parallelogram; at ±{} mm the stage dips {} mm toward the base (use double=true to cancel it)",
+                fmt(d * mm),
+                fmt(dip(d) * mm)
+            )
+        }
+    };
+    decl::with(|dc| {
+        for jd in &joints {
+            if dc
+                .joints
+                .iter()
+                .any(|j| j.child == jd.child || j.name == jd.name)
+            {
+                return Err(format!("'{}' already has a joint", jd.child));
+            }
+        }
+        dc.joints.extend(joints);
+        dc.couplings.extend(couplings);
+        dc.notes.push(note);
+        Ok(())
+    })?;
+    Ok(ExtVal::Str(stage))
 }
 
 /// Design data with a flexure: (kind, data).
