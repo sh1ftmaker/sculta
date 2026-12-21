@@ -497,6 +497,46 @@ fn ray_tri(o: Vec3, d: Vec3, t: &[Vec3; 3]) -> Option<f64> {
     (tt > 0.0).then_some(tt)
 }
 
+/// Whether joint `j` runs in seat `st`: parallel axes through it, on the seat's part (or the
+/// ground for a seat in a ground part).
+fn carries(m: &Mechanism, st: &FoundSeat, j: &crate::mechanism::Joint) -> bool {
+    let linear = st.bearing().is_some_and(|b| b.linear);
+    let kind_ok = if linear {
+        matches!(j.kind, crate::decl::JointKind::Slider)
+    } else {
+        matches!(
+            j.kind,
+            crate::decl::JointKind::Revolute | crate::decl::JointKind::Cylindrical
+        )
+    };
+    let par = j.axis.normalized().dot(st.axis).abs() > 0.999;
+    let off = sub(j.at, st.centre);
+    // A slider's at= is only a reference point: any parallel slide runs in the seat.
+    let radial = if linear {
+        0.0
+    } else {
+        sub(off, mul(st.axis, off.dot(st.axis))).len()
+    };
+    let ground_seat = !m.joints.iter().any(|k| k.child == st.body);
+    let on_body =
+        j.child == st.body || j.parent == Some(st.body) || (j.parent.is_none() && ground_seat);
+    kind_ok && par && radial < 0.5 / m.unit_mm && on_body
+}
+
+/// The seat joint `ji` runs in, if any: (bearing, when it is a bought bearing; bore of a plain
+/// bushing in mm).
+pub(crate) fn joint_seat(
+    m: &Mechanism,
+    seats: &[FoundSeat],
+    ji: usize,
+) -> Option<(Option<&'static Bearing>, f64)> {
+    let j = &m.joints[ji];
+    seats
+        .iter()
+        .find(|st| carries(m, st, j))
+        .map(|st| (st.bearing(), st.bore_mm))
+}
+
 /// Report lines for every seat and bushing: wall thickness, and which joint each one carries.
 pub fn report(m: &Mechanism, seats: &[FoundSeat]) -> Vec<String> {
     let mm = m.unit_mm;
@@ -523,35 +563,10 @@ pub fn report(m: &Mechanism, seats: &[FoundSeat]) -> Vec<String> {
             format!("{label} bearing seat ({fit})")
         };
         // Joints whose axis runs through this seat.
-        let linear = st.bearing().is_some_and(|b| b.linear);
         let carried: Vec<&str> = m
             .joints
             .iter()
-            .filter(|j| {
-                if linear {
-                    matches!(j.kind, crate::decl::JointKind::Slider)
-                } else {
-                    matches!(
-                        j.kind,
-                        crate::decl::JointKind::Revolute | crate::decl::JointKind::Cylindrical
-                    )
-                }
-            })
-            .filter(|j| {
-                let par = j.axis.normalized().dot(st.axis).abs() > 0.999;
-                let off = sub(j.at, st.centre);
-                // A slider's at= is only a reference point: any parallel slide runs in the seat.
-                let radial = if linear {
-                    0.0
-                } else {
-                    sub(off, mul(st.axis, off.dot(st.axis))).len()
-                };
-                let ground_seat = !m.joints.iter().any(|k| k.child == st.body);
-                let on_body = j.child == st.body
-                    || j.parent == Some(st.body)
-                    || (j.parent.is_none() && ground_seat);
-                par && radial < 0.5 / mm && on_body
-            })
+            .filter(|j| carries(m, st, j))
             .map(|j| j.name.as_str())
             .collect();
         let carries = if carried.is_empty() {

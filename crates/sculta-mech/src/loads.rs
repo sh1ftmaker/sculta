@@ -206,6 +206,7 @@ fn run(scene: &mut Scene, name: &str, args: &ExtArgs) -> Result<ExtVal, String> 
                 args,
                 &[
                     "pin", "slotted", "at", "path", "centre", "center", "arc", "axis", "name",
+                    "mu",
                 ],
                 false,
             )?;
@@ -234,6 +235,7 @@ fn run(scene: &mut Scene, name: &str, args: &ExtArgs) -> Result<ExtVal, String> 
                     line: args.line,
                 })
             });
+            crate::friction::record_override("slot", &n, opt_num(args, &["mu"])?, None)?;
             Ok(ExtVal::Str(n))
         }
         "slot_cut" => {

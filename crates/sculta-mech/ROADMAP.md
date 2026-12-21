@@ -190,8 +190,9 @@ per-coupling refs, and hard stops applied while settling; C5 as soft residuals `
 tangent space (a KKT step with line search, then re-projection), effort by differentiating the stored energy along the
 drive. Second round: gravity and applied loads in the potential (C5), pin-in-slot contact on straight, polyline and
 arc slots (C2, limited), `engage` windows and an event timeline located by bisection (C4). Still open: general
-curve–curve contact and lift-off (C2), mode switching beyond one-way and engage (C4), Lagrange multipliers as drive
-torque, friction, and snap-through continuation (C5).
+curve–curve contact and lift-off (C2), mode switching beyond one-way and engage (C4), and snap-through continuation (C5).
+Third round: Lagrange multipliers as drive torque and quasi-static Coulomb friction from the joint reactions (C5), with
+coefficients from a sourced table, self-locking by the friction-angle test across the μ band, and jam detection.
 
 - **C1 – Function coupling `q_j = f(q_i)`** (S–M). Residual `r = q_j − f(unwrap(q_i)) − k·Δ` with Jacobian row `[−f′(q_i), 1]`;
   `k` counts cycles for outputs that keep advancing (Geneva gains 2π/n per driver turn). `f` is one shared `Law` object used by
@@ -223,8 +224,9 @@ non-circular gears and a universal joint on fixed shafts all reduce to it, witho
 
 **Caveats on the figures.** Qiu's snap-force constant is not verified here (only the h/t ≥ 2.31 bistability condition is), and
 no published allowable strain for printed PLA/PETG was found: the snap-fit and spring checks should read strain limits from a
-shared material table rather than hard-code them. The cycloidal e·pins/R < 1 condition and polymer friction coefficients come
-from secondary sources; self-locking claims should use the low end of μ, torque and efficiency estimates the high end. The 3°
+shared material table rather than hard-code them. The cycloidal e·pins/R < 1 condition comes from secondary sources. Polymer friction
+coefficients now come from a sourced table with a basis mark per value (printed-on-printed μk values are estimates);
+self-locking is judged across the whole μ band, and efforts are given at μk, from rest and at the top of the band. The 3°
 marble-track slope, ~30° universal-joint angle and 2% chain ripple are rules of thumb to calibrate.
 
 **Overlap with sculta-print.** Its planned `snap_fit()`, `thread_printable()`, `pip_hinge()` and `living_hinge()` are not

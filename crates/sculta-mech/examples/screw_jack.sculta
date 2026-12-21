@@ -1,0 +1,55 @@
+# Printed screw jack, PLA on PLA: five turns of the knob lift a 1 kg load 30 mm on a two-start
+# M12 x 3 screw (6 mm lead). Friction() shows where the effort goes: without friction the knob
+# needs 9.4 N·mm; with dry PLA it needs about 55 N·mm (68 N·mm to start), 17 % efficient over
+# the lift. The thread alone is 29 % efficient; the flange turning on the base (the collar)
+# takes about as much again. Released, the jack holds the load by friction: the 10.3° lead angle
+# is under the 14-26° friction angle across the whole PLA band, so the load cannot turn the
+# screw back.
+# Greased (friction(lubricated=true)): about 25 N·mm (33 N·mm to start), 38 % efficient, and it
+#   still holds, but only just: the thread locks from rest (lead 10.3° under 11.9° at μs 0.15)
+#   and runs on once moving (8.0° at μk 0.10), so it can creep under vibration; the collar's
+#   friction is what keeps it put. Grease wears off; then it is the dry case again.
+#
+# Print: PLA, 0.2 mm layers, 3 perimeters, no supports. Four parts, printed apart:
+#   base - plate on the bed, centre pin and guide posts up.
+#   rod  - standing on its flange (the 45° cone and 45° thread flanks need no support; the
+#          bore for the centre pin ends in a 45° point).
+#   nut  - upside down, the platform on the bed.
+#   knob - flat.
+# Hardware: none; a 1 kg load (a bag of sugar, a water bottle) on the platform.
+# Assemble: drop the rod onto the centre pin; set the nut's platform over the posts and turn the
+#   rod by its hex tip to draw the nut down the thread; press the knob onto the hex.
+units("mm")
+fit = 0.35           # radial clearance of a printed part turning or sliding on a printed pin
+r_j = 5              # centre pin under the rod: 10 mm
+z_f = 4.5            # rod flange (the thrust face) 0.5 mm above the boss
+z_t = z_f + 7        # thread from here: 3 mm flange, then a 45° cone up to the thread
+z_nut = 14
+gx = 25              # guide posts
+post_r = 3
+
+base = box(70, 50, 4, z0=-4)
+  | add(cyl(10, 4.1, z0=-0.1))
+  | add(cyl(r_j, 9.1, z0=-0.1))
+  | add(cyl(post_r, 70, z0=-0.1, at=[(-gx, 0, 0), (gx, 0, 0)]))
+rod = cyl(10, 3, z0=z_f)
+  | add(cone(10, 6, 4, z0=z_f + 3))
+  | add(screw_rod(12, 3, 60, starts=2, flank=45, at=(0, 0, z_t)))
+  | add(cyl(4, 8, segs=6, z0=z_t + 60 - 0.1))
+  | sub(cyl(r_j + fit, 5.1, z0=z_f - 0.1))
+  | sub(cone(r_j + fit, 0.2, r_j + fit, z0=z_f + 5 - 0.01))
+knob = cyl(15, 8, segs=12, z0=z_t + 60.5)
+  | sub(cyl(4 + 0.2, 10, segs=6, z0=z_t + 60))
+nut = screw_nut(12, 3, 12, starts=2, flank=45, along=z_nut - z_t, at=(0, 0, z_nut))
+  | add(box(64, 16, 4, z0=z_nut + 12 - 0.1))
+  | sub(cyl(post_r + fit, 10, z0=z_nut + 8, at=[(-gx, 0, 0), (gx, 0, 0)]))
+  | sub(cyl(6.6, 10, z0=z_nut + 8))
+
+revolute(rod, base, at=(0, 0, 0), axis="z", pin=r_j)
+fixed(knob, rod)
+slider(nut, base, axis="z", range=(0, 30))
+lead_screw(rod, nut)
+gravity()
+mass(nut, grams=1000)
+drive(rod, range=(0, -1800))
+friction()

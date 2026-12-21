@@ -148,6 +148,36 @@ pub fn report(m: &Mechanism) -> Vec<String> {
     out
 }
 
+/// What a joint runs in, for friction.
+#[derive(Debug, Clone, Copy)]
+pub(crate) enum Runs {
+    /// A bought bearing: its label, whether it is a linear bearing, and its bore in mm.
+    Bearing {
+        label: &'static str,
+        linear: bool,
+        bore_mm: f64,
+    },
+    /// A printed plain bushing with this bore (mm).
+    Bushing { bore_mm: f64 },
+}
+
+/// The bearing or bushing every joint runs in (`None`: neither).
+pub(crate) fn joint_runs(m: &Mechanism) -> Vec<Option<Runs>> {
+    let found = seats::find_seats(m);
+    (0..m.joints.len())
+        .map(|ji| {
+            seats::joint_seat(m, &found, ji).map(|(b, bore)| match b {
+                Some(b) => Runs::Bearing {
+                    label: b.label,
+                    linear: b.linear,
+                    bore_mm: b.d,
+                },
+                None => Runs::Bushing { bore_mm: bore },
+            })
+        })
+        .collect()
+}
+
 /// Notes for a belt-coupled pair whose sprockets carry a chain tag (None when not a chain).
 pub fn chain_notes(kind: &str, r1: f64, r2: f64, c: f64, mm: f64) -> Option<Vec<String>> {
     let ch = chain::chain_of_kind(kind)?;

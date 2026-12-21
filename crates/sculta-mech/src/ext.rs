@@ -85,6 +85,7 @@ pub const AREAS: &[&Area] = &[
     &crate::hardware::AREA,
     &crate::printed::AREA,
     &crate::loads::AREA,
+    &crate::friction::AREA,
 ];
 
 /// This file's names plus every area's.
@@ -681,7 +682,7 @@ impl Extension for MechExtension {
             "gear_pair" | "belt" | "rack_pair" | "lead_screw" | "couple" | "cam_follower"
             | "geneva" | "one_way" => coupling(scene, name, args),
             "drive" => {
-                allow(args, &["joint", "range", "cycles"], false)?;
+                allow(args, &["joint", "range", "cycles", "at"], false)?;
                 let joint = ref_name(scene, args, 0, &["joint"], false)?
                     .ok_or("drive needs a joint or part")?;
                 let range = args.get(1, &["range"]).map(pair).transpose()?;
@@ -692,13 +693,17 @@ impl Extension for MechExtension {
                 if cycles == Some(0) {
                     return Err("cycles must be at least 1".into());
                 }
+                let push = args.get(99, &["at"]).map(vec3).transpose()?;
                 decl::with(|d| {
                     d.drives.push(DriveDecl {
                         joint: joint.clone(),
                         range,
                         cycles,
                         line: args.line,
-                    })
+                    });
+                    if let Some(p) = push {
+                        d.friction.drive_points.push((joint.clone(), p));
+                    }
                 });
                 Ok(ExtVal::Str(joint))
             }
@@ -918,7 +923,7 @@ pub(crate) fn ref_name(
 }
 
 pub(crate) fn joint(scene: &mut Scene, kind: &str, args: &ExtArgs) -> Result<ExtVal, String> {
-    let base: &[&str] = &["child", "parent", "at", "axis", "range", "name"];
+    let base: &[&str] = &["child", "parent", "at", "axis", "range", "name", "mu", "pin"];
     let flex: &[&str] = &[
         "child", "parent", "at", "axis", "range", "name", "l", "t", "w", "dir", "material",
         "slices",
@@ -927,7 +932,9 @@ pub(crate) fn joint(scene: &mut Scene, kind: &str, args: &ExtArgs) -> Result<Ext
         "child", "parent", "at", "axis", "range", "name", "l", "t", "w", "dir", "material",
         "slices", "n", "spacing",
     ];
-    let uni: &[&str] = &["child", "parent", "at", "axis", "axis2", "range", "name"];
+    let uni: &[&str] = &[
+        "child", "parent", "at", "axis", "axis2", "range", "name", "mu", "pin",
+    ];
     allow(
         args,
         match kind {
@@ -1033,6 +1040,12 @@ pub(crate) fn joint(scene: &mut Scene, kind: &str, args: &ExtArgs) -> Result<Ext
         });
         Ok(())
     })?;
+    crate::friction::record_override(
+        "joint",
+        &name,
+        opt_num(args, &["mu"])?,
+        opt_num(args, &["pin"])?,
+    )?;
     Ok(ExtVal::Str(name))
 }
 
@@ -1133,11 +1146,11 @@ pub(crate) fn coupling(scene: &mut Scene, kind: &str, args: &ExtArgs) -> Result<
         _ => (&["a"], &["b"]),
     };
     let extra: &[&str] = match kind {
-        "gear_pair" => &["z", "name", "torque", "material"],
+        "gear_pair" => &["z", "name", "torque", "material", "mu"],
         "belt" => &["r", "crossed", "thickness", "show", "name"],
-        "rack_pair" => &["r", "name"],
-        "lead_screw" => &["lead", "name"],
-        "cam_follower" => &["roller", "flat", "dir", "name"],
+        "rack_pair" => &["r", "name", "mu"],
+        "lead_screw" => &["lead", "name", "mu"],
+        "cam_follower" => &["roller", "flat", "dir", "name", "mu"],
         "geneva" => &["name"],
         "one_way" => &["ratio", "name"],
         _ => &["ratio", "offset", "name"],
@@ -1203,5 +1216,8 @@ pub(crate) fn coupling(scene: &mut Scene, kind: &str, args: &ExtArgs) -> Result<
             line: args.line,
         })
     });
+    if matches!(kind, "gear_pair" | "rack_pair" | "lead_screw" | "cam_follower") {
+        crate::friction::record_override("coupling", &name, opt_num(args, &["mu"])?, None)?;
+    }
     Ok(ExtVal::Str(name))
 }

@@ -12,11 +12,19 @@ use crate::rigid::sub;
 
 /// Potential of gravity, forces and torques (N·mm), zero in the modelled pose.
 pub fn potential(m: &Mechanism, q: &[f64]) -> f64 {
+    if !m.extras.has_potential() {
+        return 0.0;
+    }
+    potential_with(m, q, &m.transforms(q))
+}
+
+/// [`potential`] with the body transforms given (they may differ from `transforms(q)`:
+/// friction moves parts rigidly to measure joint reactions).
+pub fn potential_with(m: &Mechanism, q: &[f64], t: &[crate::rigid::Rigid]) -> f64 {
     let x = &m.extras;
     if !x.has_potential() {
         return 0.0;
     }
-    let t = m.transforms(q);
     let mm = m.unit_mm;
     let mut w = 0.0;
     if let Some(g) = &x.gravity {

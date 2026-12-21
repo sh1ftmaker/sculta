@@ -453,6 +453,15 @@ pub fn parse_screw_tag(tag: &str) -> Option<f64> {
     tag.strip_prefix(TAG_SCREW)?.strip_prefix(':')?.parse().ok()
 }
 
+/// Thread form of a `screw_rod` for friction: mean (pitch) radius and flank angle (degrees,
+/// measured in the axial section from the radial plane).
+pub const TAG_SCREW_FORM: &str = "mech:screwform";
+
+pub fn parse_screw_form(tag: &str) -> Option<(f64, f64)> {
+    let mut it = tag.strip_prefix(TAG_SCREW_FORM)?.strip_prefix(':')?.split(':');
+    Some((it.next()?.parse().ok()?, it.next()?.parse().ok()?))
+}
+
 pub fn screw(s: &ScrewSpec, op_id: u32) -> Result<PolyMesh, String> {
     let form = screw_form(s, 0.0)?;
     let mut mesh = form.solid(0.0, s.length, 0.0, op_id)?;
@@ -464,6 +473,10 @@ pub fn screw(s: &ScrewSpec, op_id: u32) -> Result<PolyMesh, String> {
         mesh = boolean_op(&mesh, &cut, BoolOp::Difference, None, op_id)?;
     }
     mesh.tag_all_faces(&screw_tag(form.hand * form.lead()));
+    mesh.tag_all_faces(&format!(
+        "{TAG_SCREW_FORM}:{}:{}",
+        form.r_pitch, s.flank_deg
+    ));
     Ok(mesh)
 }
 

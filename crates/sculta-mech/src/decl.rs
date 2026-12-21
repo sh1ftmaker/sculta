@@ -268,6 +268,8 @@ pub struct Decls {
     pub settings: Settings,
     /// Gravity, masses, forces, torques, slots, engagement windows and advantage queries.
     pub loads: crate::loads::LoadDecls,
+    /// `friction(...)` and the per-element `mu=` / `pin=` overrides.
+    pub friction: crate::friction::FrictionDecls,
 }
 
 thread_local! {
