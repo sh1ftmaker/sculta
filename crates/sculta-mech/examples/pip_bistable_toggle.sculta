@@ -1,0 +1,16 @@
+# Print-in-place snap-through toggle: two cosine beams (70 x 0.8 mm, rising 3 mm, h/t = 3.75)
+# span a window in the frame and run through a shuttle that joins their middles, so they cannot
+# twist. Push the shuttle and it snaps over to a second stable position about 5.8 mm along +Y;
+# push it back and it snaps home. A light switch, a latch or a one-bit memory.
+#
+# Print: PETG, 0.2 mm layers, 0.4 mm nozzle, flat as modelled (z = 0 on the bed), no supports.
+# Frame, beams and shuttle print in place as one piece; the beams bend in XY, never across
+# layers.
+# Hardware: none.
+units("mm")
+
+frame = box(90, 34, 6, z0=0, at=(0, 3, 0)) | sub(box(70, 22, 20, at=(0, 3, 0)))
+shuttle = box(8, 14, 6, z0=0) | add(box(4, 10, 4, z0=6))
+
+bistable(frame, shuttle, 70, 3, 0.8, 6, at=(0, 0, 3), dir=(0, 1, 0), spacing=9)
+drive(shuttle)

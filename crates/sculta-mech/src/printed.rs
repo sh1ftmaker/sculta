@@ -5,6 +5,7 @@
 //! declaration that uses them (`click(...)`) and the checks can read it back wherever the part
 //! was moved or turned.
 
+pub mod bistable;
 pub mod click;
 pub mod detent;
 pub mod geom2;
@@ -29,6 +30,7 @@ pub const NAMES: &[&str] = &[
     "snap_hook",
     "detent",
     "detent_arm",
+    "bistable",
     "click",
 ];
 
@@ -52,6 +54,11 @@ pub const SPEC: &str = r#"PRINTED PARTS (print flat on the bed, z = 0 up; everyt
   detent_arm(wheel, angle=0, arm=, l=6mm, t=0.8mm, width=2.4mm, gap=0.3mm, material="petg", side="arm"|"pocket")
                                           arm built in place with its nose in the notch nearest `angle` (deg) and
                                           a flexure web at its far end; side="pocket": the cut its carrier needs
+  bistable(frame, shuttle, l, h, t, w, at=, dir=(0,1,0), n=2, spacing=0.15*l, material="petg", name=)
+                                          snap-through switch: n cosine beams l long rising h (t thick in XY, w tall),
+                                          ends on the frame, middles through the shuttle (beam apexes centred on
+                                          `at`, stacked along dir); the shuttle snaps along dir to about 2h. Declares
+                                          the shuttle's slider if it has no joint. Bistable only if h/t >= 2.31
   click(follower, carrier, driver, name=)  the follower (pawl, snap hook, detent arm) bends on its flexure
                                           (declared from the part's data) only as far as the driver pushes it;
                                           reports lift, spring strain, forces and part checks
@@ -76,6 +83,7 @@ fn call(scene: &mut Scene, name: &str, args: &ExtArgs) -> Option<Result<ExtVal, 
         "snap_hook" => snap_hook(args, mm, mmu),
         "detent" => detent_wheel(args, mm, mmu),
         "detent_arm" => detent_arm(args, mm, mmu),
+        "bistable" => bistable_decl(scene, args, mm, mmu),
         "click" => click_decl(scene, args),
         _ => Err(format!("unknown printed-part function '{name}'")),
     })
@@ -272,6 +280,145 @@ fn detent_arm(args: &ExtArgs, mm: f64, mmu: impl Fn(f64) -> f64) -> Result<ExtVa
     Ok(ExtVal::Mesh(Arc::new(detent::arm_mesh(
         &arm, &spec, pocket, args.op_id,
     )?)))
+}
+
+/// `bistable(frame, shuttle, l, h, t, w, ...)`: the snap-through beams as a spring between the
+/// frame and the shuttle, and the shuttle's slider along `dir` unless it already has a joint.
+fn bistable_decl(
+    scene: &mut Scene,
+    args: &ExtArgs,
+    mm: f64,
+    mmu: impl Fn(f64) -> f64,
+) -> Result<ExtVal, String> {
+    allow(
+        args,
+        &[
+            "frame", "shuttle", "l", "h", "t", "w", "at", "dir", "n", "spacing", "material", "name",
+        ],
+        false,
+    )?;
+    let frame = ref_name(scene, args, 0, &["frame"], true)?;
+    let shuttle = ref_name(scene, args, 1, &["shuttle"], true)?
+        .ok_or("the shuttle must be a part (the block that joins the beams' middles)")?;
+    let (l, h, t, w) = (
+        num(args, 2, &["l"], None)?,
+        num(args, 3, &["h"], None)?,
+        num(args, 4, &["t"], None)?,
+        num(args, 5, &["w"], None)?,
+    );
+    if !(l > 0.0 && h > 0.0 && t > 0.0 && w > 0.0) {
+        return Err("bistable needs l, h, t and w > 0".into());
+    }
+    if t * mm < 0.8 {
+        return Err(format!(
+            "t = {} mm is under two 0.4 mm extrusions; use t >= 0.8 mm",
+            fmt(t * mm)
+        ));
+    }
+    if h > 0.25 * l {
+        return Err(format!(
+            "a rise of {} on a {} beam is too steep for the shallow-arch model: keep h under l/4",
+            fmt(h),
+            fmt(l)
+        ));
+    }
+    let at = match args.get(99, &["at"]) {
+        Some(val) => crate::ext::vec3(val)?,
+        None => return Err("give at=(x, y, z): the middle of the beams' apexes".into()),
+    };
+    let dir = match args.get(99, &["dir"]) {
+        Some(val) => crate::ext::axis_of(val)?,
+        None => v(0.0, 1.0, 0.0),
+    };
+    if dir.z.abs() > 1e-9 {
+        return Err(
+            "the switch snaps in XY so the beams bend across layers never: give dir with no Z part"
+                .into(),
+        );
+    }
+    let dir = dir.normalized();
+    let n = count(args, 99, &["n"], Some(2))?;
+    if !(2..=4).contains(&n) {
+        return Err(
+            "n must be 2..4: one beam twists through its antisymmetric mode and loses the snap"
+                .into(),
+        );
+    }
+    let spacing = num(args, 99, &["spacing"], Some(0.15 * l))?;
+    if spacing < t + mmu(0.3) {
+        return Err(format!(
+            "beams {} apart fuse at {} thick: space them at least {} apart",
+            fmt(spacing),
+            fmt(t),
+            fmt(t + mmu(0.3))
+        ));
+    }
+    let material = material(args)?;
+    let name = string(args, 99, &["name"])?.unwrap_or_else(|| format!("{shuttle}_snap"));
+    let mat = crate::materials::find(&material).ok_or("unknown material")?;
+    // The far stable position, for the slider's range.
+    let c = bistable::curve(
+        bistable::Arch {
+            l: l * mm,
+            h: h * mm,
+            t: t * mm,
+            w: w * mm,
+            e: mat.e_mpa,
+        },
+        0.0,
+        2.4,
+        240,
+    );
+    let far = c.stable2().map(|d| d / mm).unwrap_or(2.0 * h);
+    let has_joint = decl::with(|d| d.joints.iter().any(|j| j.child == shuttle));
+    if !has_joint {
+        let jd = JointDecl {
+            name: shuttle.clone(),
+            kind: JointKind::Slider,
+            child: shuttle.clone(),
+            parent: frame.clone(),
+            at,
+            axis: dir,
+            range: Some((0.0, far)),
+            line: args.line,
+        };
+        decl::with(|d| {
+            if d.joints.iter().any(|j| j.name == jd.name) {
+                return Err(format!(
+                    "a joint named '{}' already exists; name the shuttle part differently",
+                    jd.name
+                ));
+            }
+            d.joints.push(jd);
+            Ok(())
+        })?;
+    }
+    decl::with(|d| {
+        if d.springs.iter().any(|s| s.name == name) {
+            return Err(format!(
+                "a spring named '{name}' already exists (give this one name=\"...\")"
+            ));
+        }
+        d.springs.push(decl::SpringDecl {
+            name: name.clone(),
+            a: frame,
+            b: Some(shuttle),
+            shape: decl::SpringShape::Bistable {
+                at,
+                dir,
+                l,
+                rise: h,
+                n,
+                spacing,
+            },
+            t,
+            h: w,
+            material,
+            line: args.line,
+        });
+        Ok(())
+    })?;
+    Ok(ExtVal::Str(name))
 }
 
 /// Design data with a flexure: (kind, data).

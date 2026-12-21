@@ -186,6 +186,17 @@ pub enum SpringShape {
         turns: f64,
         start_deg: f64,
     },
+    /// Bistable switch (see `printed::bistable`): `n` cosine beams `l` long rising `rise`,
+    /// stacked `spacing` apart along `dir`, ends on part a, middles joined by part b; `at` is
+    /// the middle of the beams' apexes and part b snaps along `dir`.
+    Bistable {
+        at: Vec3,
+        dir: Vec3,
+        l: f64,
+        rise: f64,
+        n: usize,
+        spacing: f64,
+    },
 }
 
 #[derive(Debug, Clone)]

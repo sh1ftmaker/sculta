@@ -914,6 +914,9 @@ fn spring_reports(
                     notes,
                 }
             }
+            (SpringShape::Bistable { .. }, SpringModel::Bistable(b)) => {
+                crate::printed::bistable::report(m, s, b, mat, (lo, hi), print_gap)
+            }
             _ => continue,
         };
         out.push(rep);

@@ -182,6 +182,8 @@ pub enum SpringModel {
     Linear { pa: Vec3, pb: Vec3, l0: f64, k: f64 },
     /// Resists turning a against b about `axis`: energy ½ k θ², k in N·mm/rad.
     Torsion { axis: Vec3, u: Vec3, k: f64 },
+    /// Snap-through beams: energy tabulated along b's travel (see `printed::bistable`).
+    Bistable(crate::printed::bistable::Model),
 }
 
 #[derive(Debug, Clone)]
@@ -1428,6 +1430,10 @@ impl Mechanism {
                     k: sp.stiffness(mm, mat.e_mpa, sd.t, sd.h),
                 }
             }
+            SpringShape::Bistable { .. } => SpringModel::Bistable(
+                crate::printed::bistable::Model::new(sd, mat, mm)
+                    .map_err(|e| format!("line {line}: {e}"))?,
+            ),
         };
         Ok(Spring {
             name: sd.name.clone(),
@@ -1449,6 +1455,7 @@ impl Mechanism {
                 let rel = tb.inverse().then_after(&ta);
                 unwrap_near(signed_angle(*u, rel.rotate(*u), *axis), prev)
             }
+            SpringModel::Bistable(b) => b.value(&ta, &tb),
         }
     }
 
@@ -1492,6 +1499,7 @@ impl Mechanism {
             match &s.model {
                 SpringModel::Linear { k, .. } => out.push(k.sqrt() * d * mm),
                 SpringModel::Torsion { k, .. } => out.push(k.sqrt() * d),
+                SpringModel::Bistable(b) => out.push(b.residual(d)),
             }
         }
     }
@@ -1507,12 +1515,17 @@ impl Mechanism {
             }
         }
         for (s, d) in self.springs.iter().zip(springs) {
+            if let SpringModel::Bistable(b) = &s.model {
+                e += b.energy(*d);
+                continue;
+            }
             let d = match s.model {
                 SpringModel::Linear { .. } => d * mm,
-                SpringModel::Torsion { .. } => *d,
+                SpringModel::Torsion { .. } | SpringModel::Bistable(_) => *d,
             };
             let k = match s.model {
                 SpringModel::Linear { k, .. } | SpringModel::Torsion { k, .. } => k,
+                SpringModel::Bistable(_) => 0.0,
             };
             e += 0.5 * k * d * d;
         }
@@ -1794,7 +1807,7 @@ impl Mechanism {
             let p = prev.get(nc + si).map(|r| r[0]).unwrap_or(0.0);
             let th = match s.model {
                 SpringModel::Torsion { .. } => self.spring_value(s, &t, p),
-                SpringModel::Linear { .. } => 0.0,
+                SpringModel::Linear { .. } | SpringModel::Bistable(_) => 0.0,
             };
             out.push([th, 0.0, 0.0]);
         }

@@ -286,6 +286,12 @@ enum Kind {
         e: Vec3,
         fracs: Vec<f64>,
     },
+    /// Bistable beams: pieces follow `printed::bistable` shapes; `n` is the height direction.
+    Bistable {
+        spring: usize,
+        n: Vec3,
+        rest: Vec<Rigid>,
+    },
 }
 
 /// One compliant element, ready to draw and print.
@@ -508,6 +514,30 @@ fn spring_element(si: usize, s: &Spring) -> Result<Element, String> {
                 },
             })
         }
+        SpringShape::Bistable { .. } => {
+            let n = crate::printed::bistable::normal(s);
+            let mut pieces = Vec::new();
+            let mut rest = Vec::new();
+            for line in crate::printed::bistable::lines(s, 0.0) {
+                for w in line.windows(2) {
+                    let (mesh, fr) = bar(w[0], w[1], n, t, h);
+                    pieces.push(transformed(&mesh, &fr));
+                    rest.push(fr);
+                }
+            }
+            Ok(Element {
+                name: s.name.clone(),
+                parent: s.a,
+                child: s.b,
+                pieces,
+                solids: crate::printed::bistable::solids(s)?,
+                kind: Kind::Bistable {
+                    spring: si,
+                    n,
+                    rest,
+                },
+            })
+        }
     }
 }
 
@@ -591,6 +621,18 @@ impl Element {
                 fracs
                     .iter()
                     .map(|f| tb.then_after(&Rigid::about_axis(*c, *e, th * (1.0 - f))))
+                    .collect()
+            }
+            Kind::Bistable { spring, n, rest } => {
+                let s = &m.springs[*spring];
+                let ta = body(s.a);
+                let d = springs.get(*spring).copied().unwrap_or(0.0);
+                let n = ta.rotate(*n);
+                crate::printed::bistable::lines(s, d)
+                    .iter()
+                    .flat_map(|l| l.windows(2).map(|w| (ta.apply(w[0]), ta.apply(w[1]))))
+                    .zip(rest)
+                    .map(|((p0, p1), r0)| frame_of(p0, p1, n).then_after(&r0.inverse()))
                     .collect()
             }
         }
