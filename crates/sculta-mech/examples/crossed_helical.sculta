@@ -1,0 +1,38 @@
+# Crossed helical gears: a 12-tooth gear on a vertical shaft drives a 24-tooth gear on a
+# horizontal shaft at 90°, 2:1. Both are right-hand 45° helical gears (same hand, 45 + 45 = the
+# shaft angle) with normal module 1.5; they sit crossed_cd(12, 24, 1.5, 45, 90) = 38.18 apart and
+# each face is centred where the two axes pass closest. Unlike bevel gears the shafts need not
+# meet, and either gear can slide along its shaft a little without losing mesh.
+# The contact is a point: fine for light drives (a dial, a fan, a cable winder); grease the teeth.
+#
+# Print: PETG or PLA, 0.15 mm layers (the 45° flanks are the steepest overhang; finer layers make
+# them smoother), gears flat face down, frame base down; no supports (the Ø5.2 cross holes in the
+# uprights are short bridges). Print every part apart.
+# Hardware: two Ø5 mm steel rods (or M5 bolts), 25 mm and 30 mm long, and a drop of glue or a
+# set collar to hold each gear on its rod.
+units("mm")
+mn = 1.5
+z1 = 12
+z2 = 24
+face = 8
+a = crossed_cd(z1, z2, mn, 45, 90)
+
+# Input on Z at the origin: a tooth space faces +Y, where the output's tooth comes in.
+input = crossed_helical(z1, mn, face, helix=45, bore=2.6, phase=tooth_phase(z1, 90) + 180/z1)
+# Output on X, centred on (0, a, 0): turned onto X, a tooth faces -Y toward the input.
+output = crossed_helical(z2, mn, face, helix=45, bore=2.6, phase=tooth_phase(z2, -90), rot=(0, 90, 0), at=(0, a, 0))
+
+# Frame: a base under the output (its tips reach z = -27), a boss for the input rod and two
+# uprights carrying the output rod on either side of its face.
+zb = -29
+frame = box(28, a + 26, 4, at=(0, (a + 26)/2 - 13, zb - 2))
+  | add(cyl(6, -5 - zb + 0.1, 48, at=(0, 0, (zb - 5)/2 - 0.05)))
+  | sub(cyl(2.6, 40, 32, at=(0, 0, -15)))
+  | add(box(4, 14, 6 - zb + 0.1, at=(7, a, (zb + 6)/2 - 0.05)))
+  | add(box(4, 14, 6 - zb + 0.1, at=(-7, a, (zb + 6)/2 - 0.05)))
+  | sub(cyl(2.6, 24, 32, axis="x", at=(0, a, 0)))
+
+revolute(input, at=(0, 0, 0), axis="z")
+revolute(output, at=(0, a, 0), axis="x")
+gear_pair(input, output)
+drive(input, range=(0, 360))

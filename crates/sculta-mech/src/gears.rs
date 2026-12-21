@@ -244,9 +244,37 @@ pub fn gear_tag(internal: bool, z: usize, m: f64, pa_deg: f64) -> String {
     )
 }
 
+/// Gear tag with the profile shift `x` (modules), helix angle (degrees) and backlash appended as
+/// `:x=..`, `:helix=..` and `:b=..` when non-zero, for the strength and tip checks
+/// (`drives::shift::parse_extra`). `parse_gear_tag` ignores the extras.
+pub fn gear_tag_ext(
+    internal: bool,
+    z: usize,
+    m: f64,
+    pa_deg: f64,
+    x: f64,
+    helix_deg: f64,
+    backlash: f64,
+) -> String {
+    let mut t = gear_tag(internal, z, m, pa_deg);
+    for (k, v) in [("x", x), ("helix", helix_deg), ("b", backlash)] {
+        if v != 0.0 {
+            t.push_str(&format!(":{k}={v}"));
+        }
+    }
+    t
+}
+
 /// External involute gear.
 pub fn spur(s: &SpurSpec, op_id: u32) -> Result<PolyMesh, String> {
+    spur_shifted(s, 0.0, op_id)
+}
+
+/// External involute gear with profile shift `x` in modules (positive moves the cutting rack
+/// out: thicker roots, no undercut on small pinions; mate it at `drives::shift::working_cd`).
+pub fn spur_shifted(s: &SpurSpec, x: f64, op_id: u32) -> Result<PolyMesh, String> {
     check_common(s.z, s.m, s.h, s.pa_deg, s.backlash)?;
+    crate::drives::shift::check_shift(x)?;
     if !(-45.0..=45.0).contains(&s.helix_deg) {
         return Err(format!(
             "helix must be in -45..=45 degrees (got {})",
@@ -254,7 +282,7 @@ pub fn spur(s: &SpurSpec, op_id: u32) -> Result<PolyMesh, String> {
         ));
     }
     let rp = s.m * s.z as f64 * 0.5;
-    let rf = rp - 1.25 * s.m;
+    let rf = rp - (1.25 - x) * s.m;
     if s.bore > 0.0 && s.bore >= rf - 0.3 * s.m {
         return Err(format!(
             "bore radius {:.3} leaves no rim under the root circle (root radius {:.3})",
@@ -265,9 +293,9 @@ pub fn spur(s: &SpurSpec, op_id: u32) -> Result<PolyMesh, String> {
         s.z,
         s.m,
         s.pa_deg.to_radians(),
-        s.m,
-        1.25 * s.m,
-        0.5 * s.backlash,
+        (1.0 + x) * s.m,
+        (1.25 - x) * s.m,
+        0.5 * s.backlash - 2.0 * x * s.m * s.pa_deg.to_radians().tan(),
     );
     let profile = form.outline()?;
     let hz = 0.5 * s.h;
@@ -310,7 +338,15 @@ pub fn spur(s: &SpurSpec, op_id: u32) -> Result<PolyMesh, String> {
         }
         m
     };
-    mesh.tag_all_faces(&gear_tag(false, s.z, s.m, s.pa_deg));
+    mesh.tag_all_faces(&gear_tag_ext(
+        false,
+        s.z,
+        s.m,
+        s.pa_deg,
+        x,
+        s.helix_deg,
+        s.backlash,
+    ));
     Ok(mesh)
 }
 
@@ -324,7 +360,27 @@ pub fn ring_gear(
     rim: f64,
     op_id: u32,
 ) -> Result<PolyMesh, String> {
+    ring_gear_shifted(z, m, h, pa_deg, backlash, rim, 0.0, op_id)
+}
+
+/// Ring gear with profile shift `x` in modules (positive widens the tooth spaces and moves the
+/// tips outward, as for an internal gear cut by a shifted pinion cutter).
+#[expect(
+    clippy::too_many_arguments,
+    reason = "mirrors ring_gear with one more number"
+)]
+pub fn ring_gear_shifted(
+    z: usize,
+    m: f64,
+    h: f64,
+    pa_deg: f64,
+    backlash: f64,
+    rim: f64,
+    x: f64,
+    op_id: u32,
+) -> Result<PolyMesh, String> {
     check_common(z, m, h, pa_deg, backlash)?;
+    crate::drives::shift::check_shift(x)?;
     if z < 12 {
         return Err(format!("ring gear needs at least 12 teeth (got {z})"));
     }
@@ -333,14 +389,21 @@ pub fn ring_gear(
     }
     // The tooth spaces of the ring are the teeth of a cutter with addendum 1.25m, dedendum m,
     // thickened by half the backlash.
-    let cutter = ToothForm::spur(z, m, pa_deg.to_radians(), 1.25 * m, m, -0.5 * backlash);
+    let cutter = ToothForm::spur(
+        z,
+        m,
+        pa_deg.to_radians(),
+        (1.25 + x) * m,
+        (1.0 - x) * m,
+        -0.5 * backlash - 2.0 * x * m * pa_deg.to_radians().tan(),
+    );
     let hole = cutter.outline()?;
     let rp = m * z as f64 * 0.5;
-    let r_out = rp + 1.25 * m + rim;
+    let r_out = rp + (1.25 + x) * m + rim;
     let segs = ((r_out / m * 4.0).ceil() as usize).clamp(96, 512);
     let mut mesh =
         make_extrude_2d_with_holes(&circle(r_out, segs), &[hole], -0.5 * h, 0.5 * h, op_id)?;
-    mesh.tag_all_faces(&gear_tag(true, z, m, pa_deg));
+    mesh.tag_all_faces(&gear_tag_ext(true, z, m, pa_deg, x, 0.0, backlash));
     Ok(mesh)
 }
 

@@ -652,6 +652,16 @@ impl Mechanism {
                     _ => unreachable!("only gear and belt reach here"),
                 }
             }
+            CouplingKind::Cycloid => {
+                return crate::drives::cycloid::resolve(
+                    self,
+                    c,
+                    a_body,
+                    b_body,
+                    self.spin_joint(a_body),
+                    self.spin_joint(b_body),
+                );
+            }
             CouplingKind::Rack { r } => {
                 let jp = self.spin_joint(a_body).ok_or_else(|| {
                     format!(
@@ -1043,6 +1053,9 @@ impl Mechanism {
         z: Option<(f64, f64)>,
     ) -> Result<Coupling, String> {
         use crate::bevel::{find_tag, parse_bevel_tag, parse_worm_tag, worm_cd};
+        if let Some(cpl) = crate::drives::helical::resolve(self, c, a_body, b_body, ja, jb)? {
+            return Ok(cpl);
+        }
         let line = c.line;
         let (da, db) = (ja.axis.normalized(), jb.axis.normalized());
         // Closest points of the two axis lines.
