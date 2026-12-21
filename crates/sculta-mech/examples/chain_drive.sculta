@@ -1,0 +1,29 @@
+# Roller chain drive: a 28BYJ-48 geared stepper turns a 16-tooth sprocket that drives a
+# 32-tooth sprocket 2:1 through 04C (ANSI 25, 6.35 mm pitch) chain. The big sprocket spins on
+# a 608 bearing round a fixed 8 mm shaft. 16 teeth keep the chordal speed ripple under 2%.
+#
+# Print: PETG, 0.2 mm layers, 3 walls, no supports, each part on its own, as modelled:
+#   frame (flat side down), both sprockets (teeth down, hub up), spacer.
+# Nothing prints in place. Hardware: 28BYJ-48 with 2 x M3 x 8 self-tapping through its ears,
+#   608 bearing, 8 mm x 18 mm steel shaft, 04C / ANSI 25 roller chain, 48 links (304.8 mm),
+#   M3 x 6 grub screw for the small sprocket.
+units("mm")
+c = 74.44
+stepper = motor("28byj48", shaft=false)
+mshaft = shaft(5, 10, flats=2, dflat=1.5, bought=true)
+frame = motor_mount("28byj48", t=4, margin=3)
+  | add(box(c + 2, 24, 4, z0=0, at=(c / 2 + 11, 0, 0)))
+  | add(cyl(8, 4.5, z0=0, at=(c, 0, 0)))
+  | cut(cyl(4, 20, z0=-1, at=(c, 0, 0)))
+  | cut(motor_mount("28byj48", t=4, cut=true))
+pin = shaft(8, 18, bought=true, at=(c, 0, 0))
+spacer = cyl(5.5, 2.4, z0=4.5, at=(c, 0, 0)) | cut(cyl(4.15, 10, z0=0, at=(c, 0, 0)))
+small = sprocket(16, chain="04c", bore=2.65, dflat=1.65, hub_d=12, hub_h=5, at=(0, 0, 5))
+big = sprocket(32, chain="04c", hub_d=28, hub_h=6, at=(c, 0, 5))
+  | cut(bearing_seat("608", at=(c, 0, 5 + 2.96 + 6)))
+
+revolute(mshaft, at=(0, 0, 0), axis="z")
+fixed(small, mshaft)
+revolute(big, at=(c, 0, 0), axis="z")
+chain(small, big)
+drive(mshaft, range=(0, 360))

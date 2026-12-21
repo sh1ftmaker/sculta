@@ -1,0 +1,44 @@
+# GT2 belt run: a NEMA 17 turns a 48-tooth pulley; the belt runs 120 mm to a 48-tooth idler
+# spinning on a 608 bearing round a fixed 8 mm shaft, and its top run carries a carriage that
+# slides on an 8 mm rod in an LM8UU linear bearing. +-60° of motor travel moves it +-16 mm.
+# (48 teeth is the smallest GT2 idler that leaves 2 mm of wall round a 608: 44 leaves 1.85.)
+#
+# Print: PETG or PLA, 0.2 mm layers, 3 walls, no supports, each part on its own:
+#   frame      flat side down (motor plate, base, rod holders, idler boss in one piece)
+#   pulley     as modelled; idler as modelled (608 pocket mouth up)
+#   carriage   as modelled (the LM8UU pocket is a teardrop, point up)
+# Nothing prints in place. Clamp the belt's top run to the carriage tab with a zip tie.
+# Hardware: NEMA 17 stepper, 4 x M3 x 8, 608 bearing, LM8UU, 8 mm x 20 mm steel shaft
+#   (idler), 8 mm x 90 mm steel rod, 6 mm wide GT2 belt, 336 mm closed loop (168 teeth), an
+#   M3 x 6 grub screw for the pulley.
+units("mm")
+L = 120
+r = 48 * 2 / pi / 2
+yr = 30
+zr = 18
+
+stepper = motor("nema17", shaft=false)
+mshaft = shaft(5, 24, flats=1, bought=true)
+frame = motor_mount("nema17", t=5, margin=3)
+  | add(box(117, 50, 5, z0=0, at=(73.5, 15, 0)))
+  | add(box(5, 14, 26, z0=0), at=[(20, yr, 0), (100, yr, 0)])
+  | add(cyl(8, 7, z0=0, at=(L, 0, 0)))
+  | cut(cyl(4, 20, z0=-1, at=(L, 0, 0)))
+  | cut(motor_mount("nema17", t=5, cut=true))
+  | cut(bushing(8, gap=0, length=5, rot=(0, 90, 0)), at=[(20, yr, zr), (100, yr, zr)])
+idler_shaft = shaft(8, 20, bought=true, at=(L, 0, 0))
+rod = shaft(8, 90, bought=true, rot=(0, 90, 0), at=(15, yr, zr))
+pulley_m = pulley(48, h=7, bore=2.65, dflat=2.15, at=(0, 0, 8))
+idler = pulley(48, h=7, at=(L, 0, 8))
+  | cut(bearing_seat("608", at=(L, 0, 17)))
+carriage = box(30, 22, 26, at=(60, yr, 20))
+  | add(box(10, 3, 9, at=(60, 17.5, 12.5)))
+  | cut(bearing_seat("lm8uu", rot=(0, -90, 0), at=(45, yr, zr)))
+
+revolute(mshaft, at=(0, 0, 0), axis="z")
+fixed(pulley_m, mshaft)
+revolute(idler, at=(L, 0, 0), axis="z")
+slider(carriage, axis="x", range=(-20, 20))
+belt(pulley_m, idler)
+rack_pair(mshaft, carriage, r=r)
+drive(mshaft, range=(-60, 60))

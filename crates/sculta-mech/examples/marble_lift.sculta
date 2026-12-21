@@ -1,0 +1,45 @@
+# Hand-cranked marble lift for 16 mm marbles: an Archimedes screw turns inside a slotted tube;
+# the slot stops each marble turning with the screw, so the flight lifts it 28 mm per turn of
+# the crank (clockwise seen from above). At the top the flight pushes it out of a side window
+# onto a track that runs down round the base and back into the inlet window at the bottom.
+#
+# Print: PLA, 0.2 mm layers, 3 walls, no supports, every part on its own, as modelled:
+#   base, cap (608 pocket mouth down: flip it), tube (upright), screw (upright, flat end down),
+#   track (standing on its fin), washers, crank arm (hub up) and knob.
+# Nothing prints in place. Hardware: 2 x 608 bearings, 8 mm x 132 mm steel rod, M3 x 25 for
+#   the knob, M3 x 6 grub screw for the crank, 16 mm glass marbles (three shown).
+units("mm")
+S = 15.5
+top = 117
+_screw = archimedes_screw(40, 28, 100, part="screw", bore=4.15, at=(0, 0, S))
+screw = _screw
+tube = archimedes_screw(40, 28, 100, part="tube", at=(0, 0, S))
+base = box(160, 120, 8, z0=0, at=(47.5, -32.5, 0))
+  | add(box(52, 50, 6, z0=8, at=(1, 0, 0)))
+  | cut(bearing_seat("608", at=(0, 0, 14)))
+cap = box(54, 50, 9, z0=top, at=(2, 0, 0))
+  | cut(bearing_seat("608", rot=(180, 0, 0), at=(0, 0, top)))
+rod = shaft(8, 132, bought=true, at=(0, 0, 7.5))
+_washer = cyl(5.5, 1.5, z0=0) | cut(cyl(4.15, 4, z0=-1))
+washer_b = _washer | translate(0, 0, 14)
+washer_t = _washer | translate(0, 0, top - 1.5)
+arm = crank_handle(40, 4, rot=(180, 0, 0), at=(0, 0, 140))
+knob = crank_handle(40, 4, part="knob", rot=(180, 0, 0), at=(0, 0, 140))
+m0 = archimedes_screw(40, 28, 100, part="marble", turn=0, at=(0, 0, S))
+m1 = archimedes_screw(40, 28, 100, part="marble", turn=1, at=(0, 0, S))
+m2 = archimedes_screw(40, 28, 100, part="marble", turn=2, at=(0, 0, S))
+track = marble_track(path=[(16, -26, 79), (16, -75, 76), (110, -75, 56), (110, 0, 36), (28, 0, 25)], base=8)
+
+revolute(rod, at=(0, 0, 0), axis="z")
+fixed(screw, rod)
+fixed(washer_b, rod)
+fixed(washer_t, rod)
+fixed(arm, rod)
+fixed(knob, arm)
+slider(m0, axis="z")
+slider(m1, axis="z")
+slider(m2, axis="z")
+lead_screw(screw, m0)
+lead_screw(screw, m1)
+lead_screw(screw, m2)
+drive(rod, range=(0, -360))

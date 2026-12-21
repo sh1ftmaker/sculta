@@ -181,9 +181,12 @@ pub fn pulley(p: &PulleySpec, op_id: u32) -> Result<(PolyMesh, f64), String> {
             mesh.tag_all_faces(&pulley_tag(pitch_r, "round"));
             Ok((mesh, pitch_r))
         }
-        other => Err(format!(
-            "belt must be \"gt2\" or \"round\" (got \"{other}\")"
-        )),
+        other => match belt_profile(other) {
+            Some(prof) => profile_pulley(p, prof, op_id),
+            None => Err(format!(
+                "belt must be \"gt2\", \"gt3\", \"htd3m\", \"htd5m\", \"mxl\", \"t2.5\", \"t5\" or \"round\" (got \"{other}\")"
+            )),
+        },
     }
 }
 
@@ -238,6 +241,306 @@ pub fn belt_path(c1: Vec3, r1: f64, c2: Vec3, r2: f64, n: Vec3) -> Option<Vec<Ve
 /// A closed tube along the belt path, for visualisation.
 pub fn belt_mesh(path: &[Vec3], thickness: f64, op_id: u32) -> Result<PolyMesh, String> {
     make_tube(path, 0.5 * thickness, 12, true, op_id)
+}
+
+/// Groove shape of a timing-belt profile.
+#[derive(Debug, Clone, Copy)]
+pub enum Groove {
+    /// Curvilinear tooth (GT, HTD): a circular groove of radius `r` cut `depth` into the
+    /// outside diameter, as for GT2 above.
+    Round { r: f64, depth: f64 },
+    /// Trapezoidal tooth (MXL, T): bottom width `bw`, depth `hg`, flank half-angle `phi` (deg).
+    Trapezoid { bw: f64, hg: f64, phi: f64 },
+}
+
+/// A timing-belt profile, in millimetres.
+#[derive(Debug, Clone, Copy)]
+pub struct BeltProfile {
+    pub id: &'static str,
+    pub pitch: f64,
+    /// Pitch line differential: pitch radius minus outside radius.
+    pub pld: f64,
+    pub groove: Groove,
+    /// Fewest pulley teeth the maker or standard allows.
+    pub min_teeth: usize,
+}
+
+/// GT and HTD groove geometry is the maker's; these grooves are GT2's printable one above
+/// (r 0.555, depth 0.75) scaled by the belt tooth height over GT2's 0.76 mm, a derived
+/// approximation.
+const fn gt_scaled(h_t: f64) -> Groove {
+    let k = h_t / 0.76;
+    Groove::Round {
+        r: GT2_GROOVE_R * k,
+        depth: GT2_DEPTH * k,
+    }
+}
+
+pub const BELT_PROFILES: &[BeltProfile] = &[
+    // Gates Light Power & Precision Drive Design Manual
+    // (https://www.gates.com/content/dam/documents-library/catalogs/light-power-and-precision-manual.pdf):
+    // 2MR GT: pitch 2, PLD 0.254 (p. 73), tooth height 0.76, min 12 grooves (p. 14).
+    BeltProfile {
+        id: "gt2",
+        pitch: GT2_PITCH,
+        pld: GT2_PLD,
+        groove: Groove::Round {
+            r: GT2_GROOVE_R,
+            depth: GT2_DEPTH,
+        },
+        min_teeth: 12,
+    },
+    // Gates manual p. 74: 3MR GT: pitch 3, PLD 0.381, tooth height 1.14, min 16 grooves.
+    BeltProfile {
+        id: "gt3",
+        pitch: 3.0,
+        pld: 0.381,
+        groove: gt_scaled(1.14),
+        min_teeth: 16,
+    },
+    // Gates manual pp. 38, 42, 74: HTD 3M: pitch 3, PLD 0.381, tooth height 1.22, min 10.
+    BeltProfile {
+        id: "htd3m",
+        pitch: 3.0,
+        pld: 0.381,
+        groove: gt_scaled(1.22),
+        min_teeth: 10,
+    },
+    // Gates manual pp. 38, 75: HTD 5M: pitch 5, PLD 0.5715, tooth height 2.08, min 14.
+    BeltProfile {
+        id: "htd5m",
+        pitch: 5.0,
+        pld: 0.5715,
+        groove: gt_scaled(2.08),
+        min_teeth: 14,
+    },
+    // MXL: ISO 5296 belt (pitch 2.032), ISO 5294 Table 2 pulley groove: bw 0.84, hg 0.69,
+    // 2phi 40°, PLD 0.254, min 10 teeth (IS 11507 = ISO 5294,
+    // https://law.resource.org/pub/in/bis/S01/is.11507.2009.pdf). Groove fillets left out.
+    BeltProfile {
+        id: "mxl",
+        pitch: 2.032,
+        pld: 0.254,
+        groove: Groove::Trapezoid {
+            bw: 0.84,
+            hg: 0.69,
+            phi: 20.0,
+        },
+        min_teeth: 10,
+    },
+    // T2.5: ISO 17396 Table 1 belt tooth: 40°, root width 1.50, height 0.70; PLD 0.25 from the
+    // standard's pulley diameter table (pitch minus outside diameter, halved); min 10 teeth
+    // (https://cdn.standards.iteh.ai/samples/70627/bc5dd90821bc4ea3ad68e6bab01a6d89/ISO-17396-2017.pdf).
+    // Groove derived: the belt tooth with MXL's ISO 5294 clearances (bottom width + 0.07,
+    // depth + 0.18).
+    BeltProfile {
+        id: "t2.5",
+        pitch: 2.5,
+        pld: 0.25,
+        groove: Groove::Trapezoid {
+            bw: 1.50 - 2.0 * 0.70 * 0.363_970_234_266_202 + 0.07,
+            hg: 0.70 + 0.18,
+            phi: 20.0,
+        },
+        min_teeth: 10,
+    },
+    // T5: ISO 17396 Table 1: 40°, root width 2.65, height 1.20; PLD 0.42 from the pulley
+    // diameter table; min 10 teeth. Groove derived as for T2.5.
+    BeltProfile {
+        id: "t5",
+        pitch: 5.0,
+        pld: 0.42,
+        groove: Groove::Trapezoid {
+            bw: 2.65 - 2.0 * 1.20 * 0.363_970_234_266_202 + 0.07,
+            hg: 1.20 + 0.18,
+            phi: 20.0,
+        },
+        min_teeth: 10,
+    },
+];
+
+/// The profile for a belt name ("gt2", "GT3", "HTD5M", "t2.5", ...).
+pub fn belt_profile(name: &str) -> Option<&'static BeltProfile> {
+    let key = name.to_ascii_lowercase().replace(['-', ' ', '_'], "");
+    let key = match key.as_str() {
+        "2gt" | "gt22mm" => "gt2",
+        "3gt" => "gt3",
+        "3m" | "htd3" => "htd3m",
+        "5m" | "htd5" => "htd5m",
+        "t25" => "t2.5",
+        other => other,
+    };
+    BELT_PROFILES.iter().find(|b| b.id == key)
+}
+
+/// Pulley outline (CCW, model units) for `z` teeth of a profile; `s` is model units per mm.
+pub fn profile_outline(prof: &BeltProfile, z: usize, s: f64) -> Vec<(f64, f64)> {
+    let pd = z as f64 * prof.pitch / PI;
+    let ro = (0.5 * pd - prof.pld) * s;
+    match prof.groove {
+        Groove::Round { r, depth } => {
+            let rg = r * s;
+            let rc = ro - (depth * s - rg);
+            let per = 18;
+            let n = z * per;
+            (0..n)
+                .map(|i| {
+                    let th = 2.0 * PI * (i as f64) / (n as f64);
+                    let k = (th * z as f64 / (2.0 * PI)).round();
+                    let d = th - 2.0 * PI * k / z as f64;
+                    let b = rc * d.cos();
+                    let disc = rg * rg - rc * rc * d.sin() * d.sin();
+                    let r = if disc > 0.0 {
+                        (b - disc.sqrt()).min(ro)
+                    } else {
+                        ro
+                    };
+                    (r * th.cos(), r * th.sin())
+                })
+                .collect()
+        }
+        Groove::Trapezoid { bw, hg, phi } => {
+            let (bw, hg) = (bw * s, hg * s);
+            let wt = bw + 2.0 * hg * phi.to_radians().tan();
+            let xt = (ro * ro - 0.25 * wt * wt).max(0.0).sqrt();
+            let xb = ro - hg;
+            let half_top = (0.5 * wt / ro).asin();
+            let land = 2.0 * PI / z as f64 - 2.0 * half_top;
+            let nland = 4;
+            let mut pts = Vec::with_capacity(z * (4 + nland));
+            for k in 0..z {
+                let th = 2.0 * PI * k as f64 / z as f64;
+                let (sn, cs) = th.sin_cos();
+                let rot = |(x, y): (f64, f64)| (x * cs - y * sn, x * sn + y * cs);
+                // Groove centred on angle th, walked CCW: right flank (−y side) first.
+                pts.push(rot((xt, -0.5 * wt)));
+                pts.push(rot((xb, -0.5 * bw)));
+                pts.push(rot((xb, 0.5 * bw)));
+                pts.push(rot((xt, 0.5 * wt)));
+                for i in 1..nland {
+                    let a = th + half_top + land * i as f64 / nland as f64;
+                    pts.push((ro * a.cos(), ro * a.sin()));
+                }
+            }
+            pts
+        }
+    }
+}
+
+/// A toothed pulley for any profile in [`BELT_PROFILES`] other than GT2 (built above): same
+/// layout as the GT2 pulley (flanges, bore).
+pub fn profile_pulley(
+    p: &PulleySpec,
+    prof: &BeltProfile,
+    op_id: u32,
+) -> Result<(PolyMesh, f64), String> {
+    if !(prof.min_teeth.min(8)..=200).contains(&p.z) {
+        return Err(format!(
+            "{} pulley teeth must be in {}..=200 (got {})",
+            prof.id.to_ascii_uppercase(),
+            prof.min_teeth.min(8),
+            p.z
+        ));
+    }
+    let s = 1.0 / p.unit_mm;
+    let pitch_r = p.z as f64 * prof.pitch / (2.0 * PI) * s;
+    let ro = pitch_r - prof.pld * s;
+    let depth = match prof.groove {
+        Groove::Round { depth, .. } => depth,
+        Groove::Trapezoid { hg, .. } => hg,
+    };
+    let root = ro - depth * s;
+    if p.bore > 0.0 && p.bore >= root - 0.8 * s {
+        return Err(format!(
+            "bore radius {:.3} leaves under 0.8 mm of wall (groove root radius {:.3})",
+            p.bore, root
+        ));
+    }
+    let teeth = profile_outline(prof, p.z, s);
+    let ft = if p.flange > 0.0 {
+        p.flange_t.max(0.4 * s)
+    } else {
+        0.0
+    };
+    let z0 = if ft > 0.0 { 0.5 * ft } else { 0.0 };
+    let z1 = if ft > 0.0 { p.h + 1.5 * ft } else { p.h };
+    let mut mesh = make_extrude_2d(&teeth, z0, z1, op_id)?;
+    if ft > 0.0 {
+        let rf = ro + p.flange;
+        for (a, b) in [(0.0, ft), (p.h + ft, p.h + 2.0 * ft)] {
+            let ring = make_extrude_2d(&bore_outline(rf, None), a, b, op_id)?;
+            mesh = boolean_op(&mesh, &ring, BoolOp::Union, None, op_id)?;
+        }
+    }
+    if p.bore > 0.0 {
+        let total = mesh.aabb().max.z;
+        let cutter = make_extrude_2d(&bore_outline(p.bore, p.dflat), -1.0, total + 1.0, op_id)?;
+        mesh = boolean_op(&mesh, &cutter, BoolOp::Difference, None, op_id)?;
+    }
+    mesh.tag_all_faces(&pulley_tag(pitch_r, prof.id));
+    Ok((mesh, pitch_r))
+}
+
+/// Notes for a belt between two toothed pulleys of a profile from [`BELT_PROFILES`]: the
+/// nearest closed loop (all but GT2, which `belt_notes` covers), teeth in mesh on the small
+/// pulley (want >= 6) and the profile's minimum pulley size. Radii and `c` in model units.
+pub fn profile_notes(
+    kinds: &[String],
+    r1: f64,
+    r2: f64,
+    c: f64,
+    crossed: bool,
+    wrap: f64,
+    mm: f64,
+) -> Vec<String> {
+    let mut notes = Vec::new();
+    let Some(prof) = kinds.iter().find_map(|k| belt_profile(k)) else {
+        return notes;
+    };
+    let len_of = |cd: f64| {
+        if crossed {
+            crossed_belt_length(r1, r2, cd)
+        } else {
+            open_belt_length(r1, r2, cd)
+        }
+    };
+    let name = prof.id.to_ascii_uppercase();
+    if prof.id != "gt2" {
+        let lmm = len_of(c) * mm;
+        let teeth = (lmm / prof.pitch).round();
+        let target = teeth * prof.pitch / mm;
+        let (mut lo, mut hi) = ((r1 + r2) * 1.0001, c * 3.0 + 1.0);
+        for _ in 0..80 {
+            let mid = 0.5 * (lo + hi);
+            if len_of(mid) < target {
+                lo = mid;
+            } else {
+                hi = mid;
+            }
+        }
+        notes.push(format!(
+            "nearest {name} loop {} mm ({} teeth) at centre distance {}",
+            (teeth * prof.pitch * 1000.0).round() / 1000.0,
+            teeth,
+            (0.5 * (lo + hi) * 1000.0).round() / 1000.0
+        ));
+        let z_small = 2.0 * PI * r1.min(r2) * mm / prof.pitch;
+        let in_mesh = z_small * wrap / (2.0 * PI);
+        if in_mesh < 6.0 {
+            notes.push(format!(
+                "only {:.1} teeth in mesh on the small pulley (want >= 6)",
+                in_mesh
+            ));
+        }
+    }
+    let z_small = (2.0 * PI * r1.min(r2) * mm / prof.pitch).round() as usize;
+    if z_small < prof.min_teeth {
+        notes.push(format!(
+            "{z_small}-tooth {name} pulley is under the {}-tooth minimum for this belt: it wears fast",
+            prof.min_teeth
+        ));
+    }
+    notes
 }
 
 #[cfg(test)]

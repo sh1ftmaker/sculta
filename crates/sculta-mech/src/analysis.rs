@@ -165,6 +165,7 @@ fn drive_label(m: &Mechanism, s: f64) -> String {
 
 pub fn analyse(m: &Mechanism, run: &Run, settings: &Settings) -> Report {
     let mut warnings = m.warnings.clone();
+    warnings.extend(crate::hardware::report(m));
     let mm = m.unit_mm;
     let print_gap = settings.clearance.unwrap_or(0.3 / mm);
     let (dof, _) = m.mobility();
@@ -605,7 +606,8 @@ pub fn analyse(m: &Mechanism, run: &Run, settings: &Settings) -> Report {
             .iter()
             .map(|c| c.notes.iter().filter(|n| n.starts_with("ERROR")).count())
             .sum::<usize>()
-        + extra.report.as_ref().map_or(0, |r| r.issues);
+        + extra.report.as_ref().map_or(0, |r| r.issues)
+        + warnings.iter().filter(|w| w.starts_with("ERROR")).count();
     Report {
         unit: unit_name(mm).into(),
         bodies: n,
@@ -1173,6 +1175,14 @@ fn belt_notes(
             ));
         }
     }
+    let kinds: Vec<String> = tags_a.iter().chain(&tags_b).map(|t| t.0.clone()).collect();
+    notes.extend(pulley::profile_notes(&kinds, r1, r2, c, crossed, wrap, mm));
+    if let Some(chain) = kinds
+        .iter()
+        .find_map(|k| crate::hardware::chain_notes(k, r1, r2, c, mm))
+    {
+        notes.extend(chain);
+    }
     if c < 1.5 * (r1 + r2) {
         notes.push("pulleys nearly touch: leave room for the belt".into());
     }
@@ -1361,7 +1371,11 @@ impl Report {
         crate::loads::report::write(self.loads.as_ref(), &self.events, &mut o);
         o.push_str(&self.linkage.text());
         for w in &self.warnings {
-            o.push_str(&format!("  note: {w}\n"));
+            if w.starts_with("ERROR") {
+                o.push_str(&format!("  {w}\n"));
+            } else {
+                o.push_str(&format!("  note: {w}\n"));
+            }
         }
         o
     }

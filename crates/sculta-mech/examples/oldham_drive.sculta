@@ -1,0 +1,38 @@
+# Oldham coupling: a NEMA 17 stepper drives an 8 mm steel shaft that runs in a 608 bearing
+# 0.5 mm off the motor's axis. The coupling's middle disc slides on two crossed tongues (along
+# X on hub a, along Y on hub b), so the shafts may sit off-centre without binding.
+#
+# Print: PLA or PETG, 0.2 mm layers, 3 walls, no supports. Every part prints on its own:
+#   mount        motor plate, flat side down (as modelled)
+#   frame        bearing plate with its four posts, upside down (plate on the bed)
+#   hub_a, disc  as modelled
+#   hub_b        flipped, tongue up
+# The 608 presses into crush ribs from below; the hubs grip their shafts with M3 grub screws.
+# Hardware: NEMA 17 stepper (5 mm D shaft), 608 bearing, 8 mm x 42 mm steel shaft,
+#   4 x M3 x 8 (motor), 4 x M3 x 12 (mount to posts, self-tapping), 2 x M3 x 6 grub screws.
+units("mm")
+e = 0.5
+hz = 15
+top = 60
+
+stepper = motor("nema17", shaft=false)
+mshaft = shaft(5, 24, flats=1, bought=true)
+_posts = [(23, 23), (-23, 23), (-23, -23), (23, -23)]
+mount = motor_mount("nema17", t=5, margin=6)
+  | cut(cyl(1.6, 20), at=[(x, y, 0) for (x, y) in _posts])
+frame = box(54.3, 54.3, 8, z0=top)
+  | add(box(6, 6, top - 5, z0=5), at=[(x, y, 0) for (x, y) in _posts])
+  | cut(bearing_seat("608", rot=(180, 0, 0), at=(e, 0, top)))
+  | cut(cyl(1.45, 16, z0=4), at=[(x, y, 0) for (x, y) in _posts])
+hub_a = coupler(5, 8, kind="oldham", part="a", dflat1=2, at=(0, 0, hz))
+disc = coupler(5, 8, kind="oldham", part="disc", dflat1=2, at=(e, 0, hz))
+hub_b = coupler(5, 8, kind="oldham", part="b", dflat1=2, at=(e, 0, hz))
+oshaft = shaft(8, 42, bought=true, at=(e, 0, 37.7))
+
+revolute(mshaft, at=(0, 0, 0), axis="z")
+fixed(hub_a, mshaft)
+slider(disc, hub_a, axis="x")
+revolute(hub_b, at=(e, 0, 0), axis="z")
+slider(hub_b, disc, axis="y", name="cross")
+fixed(oshaft, hub_b)
+drive(mshaft, range=(0, 360))
