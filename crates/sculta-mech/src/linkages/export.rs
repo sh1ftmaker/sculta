@@ -26,7 +26,7 @@ pub fn trace_file(s: &Session, ext: &str, samples: Option<usize>) -> Result<Vec<
         );
     }
     let poses: Vec<Vec<Rigid>> = run.frames.iter().map(|f| m.transforms(&f.q)).collect();
-    let (traces, drive, unit) = report::trace_run(m, &run, &poses);
+    let traces = report::trace_run(m, &run, &poses);
     if let Some((sb, _)) = run.bind {
         eprintln!(
             "note: the drive binds part-way (at {:.0}% of the path); the paths stop there",
@@ -34,25 +34,21 @@ pub fn trace_file(s: &Session, ext: &str, samples: Option<usize>) -> Result<Vec<
         );
     }
     match ext {
-        "csv" => Ok(csv(&traces, &drive, &unit).into_bytes()),
+        "csv" => Ok(csv(&traces).into_bytes()),
         _ => Ok(svg(s, &traces).into_bytes()),
     }
 }
 
-fn csv(traces: &[TraceReport], drive: &str, unit: &str) -> String {
+fn csv(traces: &[TraceReport]) -> String {
     let mut o = String::new();
-    let label = if unit == "°" {
-        format!("{drive}_deg")
-    } else {
-        drive.to_string()
-    };
-    let _ = writeln!(o, "trace,step,{label},x,y,z");
+    let _ = writeln!(o, "trace,step,drive,drive_value,x,y,z");
     for t in traces {
         for (k, p) in t.points.iter().enumerate() {
             let _ = writeln!(
                 o,
-                "{},{k},{},{},{},{}",
+                "{},{k},{},{},{},{},{}",
                 t.name,
+                t.drive_name,
                 fmt(t.drive.get(k).copied().unwrap_or(0.0)),
                 fmt(p.x),
                 fmt(p.y),

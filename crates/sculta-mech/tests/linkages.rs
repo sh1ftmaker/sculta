@@ -275,7 +275,8 @@ fn trace_exports_svg_and_csv() {
     assert!(svg.contains("fb_path") && svg.contains("coupler_mid"));
     let csv = String::from_utf8(trace_file(&s, "csv", Some(90)).expect("csv")).expect("utf8");
     let lines: Vec<&str> = csv.lines().collect();
-    assert_eq!(lines[0], "trace,step,fb_A_deg,x,y,z");
+    assert_eq!(lines[0], "trace,step,drive,drive_value,x,y,z");
+    assert!(lines[1].starts_with("fb_path,0,fb_A,0,"), "{}", lines[1]);
     // Two traces, 91 poses each.
     assert_eq!(lines.len(), 1 + 2 * 91);
     let none = script("units(\"mm\")\nfourbar(40, 10, 35, 30, trace=false)");

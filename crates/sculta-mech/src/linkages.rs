@@ -44,7 +44,8 @@ pub const SPEC: &str = r#"LINKAGES (build printable links on stacked layers, the
   quick-return time ratio
 CLI (linkages)
   sculta-mech export model.sculta -o path.svg [--samples 360]   traced paths, 1 unit = 1 mm (viewBox in mm)
-  sculta-mech export model.sculta -o path.csv [--samples 360]   trace, step, drive, x, y, z
+  sculta-mech export model.sculta -o path.csv [--samples 360]   trace, step, drive, drive_value (degrees for
+                                                                 a rotary drive), x, y, z
 "#;
 
 pub const AREA: Area = Area {
@@ -190,12 +191,6 @@ fn builder(scene: &mut Scene, fname: &str, args: &ExtArgs) -> Result<ExtVal, Str
                     j.name, prog.kind
                 ));
             }
-        }
-        if !built.drives.is_empty() && !d.drives.is_empty() {
-            return Err(
-                "a drive is already declared: build this linkage with drive=false and drive one joint yourself"
-                    .into(),
-            );
         }
         Ok(())
     })?;

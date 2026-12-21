@@ -66,6 +66,9 @@ pub struct TraceReport {
     pub points: Vec<Vec3>,
     #[serde(skip)]
     pub drive: Vec<f64>,
+    /// The drive the path is reported against.
+    pub drive_name: String,
+    pub drive_unit: String,
 }
 
 #[derive(Debug, Clone, Default, Serialize)]
@@ -74,9 +77,6 @@ pub struct LinkageReport {
     pub strokes: Vec<Stroke>,
     pub traces: Vec<TraceReport>,
     pub notes: Vec<String>,
-    /// The first drive's name and unit, for the text.
-    #[serde(skip)]
-    pub drive: (String, String),
 }
 
 pub(crate) fn fmt(x: f64) -> String {
@@ -98,31 +98,80 @@ fn fmt1(x: f64) -> String {
     }
 }
 
-/// The first drive's value (user units) at every frame, and its label.
-fn drive_values(m: &Mechanism, run: &Run) -> (Vec<f64>, String, String) {
-    match m.drives.first() {
-        Some(d) => {
-            let j = &m.joints[d.joint];
-            (
-                run.frames.iter().map(|f| j.to_user(f.q[d.var])).collect(),
-                j.name.clone(),
-                j.unit_label().to_string(),
-            )
-        }
-        None => (
-            run.frames.iter().map(|f| f.s).collect(),
-            "s".into(),
-            String::new(),
-        ),
-    }
+/// One drive's value (user units) at every frame, with its name and unit.
+#[derive(Debug, Clone)]
+struct DriveCol {
+    vals: Vec<f64>,
+    name: String,
+    unit: String,
+    joint: Option<usize>,
 }
 
-/// One full turn of a rotary drive (so the output's two strokes can be timed).
+fn drive_cols(m: &Mechanism, run: &Run) -> Vec<DriveCol> {
+    let mut cols: Vec<DriveCol> = m
+        .drives
+        .iter()
+        .map(|d| {
+            let j = &m.joints[d.joint];
+            DriveCol {
+                vals: run.frames.iter().map(|f| j.to_user(f.q[d.var])).collect(),
+                name: j.name.clone(),
+                unit: j.unit_label().to_string(),
+                joint: Some(d.joint),
+            }
+        })
+        .collect();
+    if cols.is_empty() {
+        cols.push(DriveCol {
+            vals: run.frames.iter().map(|f| f.s).collect(),
+            name: "s".into(),
+            unit: String::new(),
+            joint: None,
+        });
+    }
+    cols
+}
+
+/// Moving parts that move together through joints (fixed parts left out): a label per body.
+fn components(m: &Mechanism) -> Vec<usize> {
+    let nb = m.bodies.len();
+    let moving: Vec<bool> = (0..nb)
+        .map(|b| m.joints.iter().any(|j| j.child == b))
+        .collect();
+    let mut uf: Vec<usize> = (0..nb).collect();
+    for j in &m.joints {
+        if let Some(p) = j.parent {
+            if moving[p] && moving[j.child] {
+                let (a, b) = (root(&mut uf, j.child), root(&mut uf, p));
+                uf[a] = b;
+            }
+        }
+    }
+    (0..nb).map(|b| root(&mut uf, b)).collect()
+}
+
+/// The drive that moves `body` (by the joints' moving groups), else the first.
+fn drive_for<'a>(
+    m: &Mechanism,
+    cols: &'a [DriveCol],
+    comp: &[usize],
+    body: Option<usize>,
+) -> &'a DriveCol {
+    body.and_then(|b| {
+        cols.iter()
+            .find(|c| c.joint.is_some_and(|j| comp[m.joints[j].child] == comp[b]))
+    })
+    .unwrap_or(&cols[0])
+}
+
+/// Every drive makes one full turn (so the run is periodic and strokes can be timed).
 fn one_turn(m: &Mechanism) -> bool {
-    m.drives.len() == 1
-        && m.drives[0].cycles.is_none()
-        && m.joints[m.drives[0].joint].kind.is_angular()
-        && ((m.drives[0].hi - m.drives[0].lo).abs() - 2.0 * PI).abs() < 1e-6
+    !m.drives.is_empty()
+        && m.drives.iter().all(|d| {
+            d.cycles.is_none()
+                && m.joints[d.joint].kind.is_angular()
+                && ((d.hi - d.lo).abs() - 2.0 * PI).abs() < 1e-6
+        })
 }
 
 /// Union-find root.
@@ -305,24 +354,23 @@ pub fn analyse(
         return rep;
     }
     let (warn, err) = settings.transmission.unwrap_or((40.0, 20.0));
-    let (dv, dname, dunit) = drive_values(m, run);
-    rep.drive = (dname.clone(), dunit.clone());
+    let cols = drive_cols(m, run);
+    let comp = components(m);
     let periodic = one_turn(m) && run.bind.is_none();
     let cx = Ctx {
         m,
         poses,
-        dv: &dv,
-        dname: &dname,
-        dunit: &dunit,
+        cols: &cols,
+        comp: &comp,
         periodic,
         warn,
         err,
     };
     rep.four_bars = cx.four_bars();
     if periodic {
-        sliders(m, run, poses, &dv, &mut rep);
+        sliders(m, run, poses, &cols, &comp, &mut rep);
     }
-    rep.traces = traces(m, poses, &dv, periodic, &mut rep.notes);
+    rep.traces = traces(m, poses, &cols, &comp, periodic, &mut rep.notes);
     rep
 }
 
@@ -330,9 +378,8 @@ pub fn analyse(
 struct Ctx<'a> {
     m: &'a Mechanism,
     poses: &'a [Vec<Rigid>],
-    dv: &'a [f64],
-    dname: &'a str,
-    dunit: &'a str,
+    cols: &'a [DriveCol],
+    comp: &'a [usize],
     periodic: bool,
     warn: f64,
     err: f64,
@@ -534,9 +581,25 @@ impl Ctx<'_> {
     }
 
     fn loop_report(&self, nd: &Nodes, nodes: [usize; 4], edges: [Edge; 4]) -> Option<FourBar> {
-        let (m, poses, dv) = (self.m, self.poses, self.dv);
-        let (dname, dunit) = (self.dname, self.dunit);
+        let (m, poses) = (self.m, self.poses);
         let (gnode, rep_body, drive_joints) = (nd.gnode, &nd.rep_body, &nd.drive_joints);
+        // The drive in the loop, else the one moving its parts.
+        let col = self
+            .cols
+            .iter()
+            .find(|c| {
+                c.joint
+                    .is_some_and(|j| edges.iter().any(|e| e.via.contains(&Some(j))))
+            })
+            .unwrap_or_else(|| {
+                drive_for(
+                    m,
+                    self.cols,
+                    self.comp,
+                    nodes.iter().find_map(|&x| rep_body[x]),
+                )
+            });
+        let (dv, dname, dunit) = (&col.vals[..], col.name.as_str(), col.unit.as_str());
         let name_of = |x: usize| -> String {
             match rep_body[x] {
                 Some(b) => m.bodies[b].name.clone(),
@@ -663,6 +726,32 @@ impl Ctx<'_> {
                 ),
             )
         };
+
+        if sx.max(sy) < 1e-6 {
+            return Some(FourBar {
+                lines: vec![format!(
+                    "four-bar {} ({}): {class} ({why}); it does not move in this run",
+                    names.join(", "),
+                    lengths
+                        .iter()
+                        .map(|x| fmt(*x))
+                        .collect::<Vec<_>>()
+                        .join(", "),
+                )],
+                links: names,
+                lengths,
+                class: class.into(),
+                grashof,
+                transmission: None,
+                worst: None,
+                worst_at: None,
+                input_turns: false,
+                output_swing: None,
+                time_ratio: None,
+                dead_centres: Vec::new(),
+                toggles: Vec::new(),
+            });
+        }
 
         // Motion.
         let mut th_in: Vec<f64> = (0..nf)
@@ -827,7 +916,14 @@ impl Ctx<'_> {
     }
 }
 
-fn sliders(m: &Mechanism, run: &Run, poses: &[Vec<Rigid>], dv: &[f64], rep: &mut LinkageReport) {
+fn sliders(
+    m: &Mechanism,
+    run: &Run,
+    poses: &[Vec<Rigid>],
+    cols: &[DriveCol],
+    comp: &[usize],
+    rep: &mut LinkageReport,
+) {
     let vals: Vec<Vec<f64>> = run
         .frames
         .iter()
@@ -844,7 +940,8 @@ fn sliders(m: &Mechanism, run: &Run, poses: &[Vec<Rigid>], dv: &[f64], rep: &mut
         if hi - lo < 1e-9 * m.length_scale {
             continue;
         }
-        if let Some((out, back, lo, hi)) = strokes_of(dv, &y) {
+        let col = drive_for(m, cols, comp, Some(j.child));
+        if let Some((out, back, lo, hi)) = strokes_of(&col.vals, &y) {
             rep.strokes.push(Stroke {
                 joint: j.name.clone(),
                 stroke: hi - lo,
@@ -898,21 +995,20 @@ fn straightest(pts: &[Vec3], closed: bool, tol: f64) -> Option<(usize, usize, f6
 }
 
 /// The traced paths of a run, with the drive's name and unit.
-pub(crate) fn trace_run(
-    m: &Mechanism,
-    run: &Run,
-    poses: &[Vec<Rigid>],
-) -> (Vec<TraceReport>, String, String) {
-    let (dv, dname, dunit) = drive_values(m, run);
+/// The traced paths of a run.
+pub(crate) fn trace_run(m: &Mechanism, run: &Run, poses: &[Vec<Rigid>]) -> Vec<TraceReport> {
+    let cols = drive_cols(m, run);
+    let comp = components(m);
     let periodic = one_turn(m) && run.bind.is_none();
     let mut notes = Vec::new();
-    (traces(m, poses, &dv, periodic, &mut notes), dname, dunit)
+    traces(m, poses, &cols, &comp, periodic, &mut notes)
 }
 
-pub(crate) fn traces(
+fn traces(
     m: &Mechanism,
     poses: &[Vec<Rigid>],
-    dv: &[f64],
+    cols: &[DriveCol],
+    comp: &[usize],
     periodic: bool,
     notes: &mut Vec<String>,
 ) -> Vec<TraceReport> {
@@ -925,6 +1021,8 @@ pub(crate) fn traces(
             ));
             continue;
         };
+        let col = drive_for(m, cols, comp, Some(b));
+        let dv = &col.vals;
         let pts: Vec<Vec3> = poses.iter().map(|t| t[b].apply(tr.point)).collect();
         let mut min = [f64::INFINITY; 3];
         let mut max = [f64::NEG_INFINITY; 3];
@@ -960,7 +1058,9 @@ pub(crate) fn traces(
             closed,
             straight,
             points: pts,
-            drive: dv.to_vec(),
+            drive: dv.clone(),
+            drive_name: col.name.clone(),
+            drive_unit: col.unit.clone(),
         });
     }
     out
@@ -977,7 +1077,6 @@ impl LinkageReport {
     }
 
     pub fn text(&self) -> String {
-        let (drive, unit) = (&self.drive.0, &self.drive.1);
         let mut o = String::new();
         for f in &self.four_bars {
             for l in &f.lines {
@@ -1012,6 +1111,15 @@ impl LinkageReport {
                     }
                 })
                 .collect();
+            if size.is_empty() {
+                o.push_str(&format!(
+                    "  trace {} on {}: does not move ({})\n",
+                    t.name,
+                    t.part,
+                    ext.join(", ")
+                ));
+                continue;
+            }
             o.push_str(&format!(
                 "  trace {} on {}: {} (size {}), path length {}{}\n",
                 t.name,
@@ -1023,11 +1131,13 @@ impl LinkageReport {
             ));
             if let Some(s) = &t.straight {
                 o.push_str(&format!(
-                    "    straight for {} within ±{} ({drive}={}..{}{unit})\n",
+                    "    straight for {} within ±{} ({}={}..{}{})\n",
                     fmt(s.length),
                     fmt(s.deviation),
+                    t.drive_name,
                     fmt1(s.from),
-                    fmt1(s.to)
+                    fmt1(s.to),
+                    t.drive_unit
                 ));
             }
         }
