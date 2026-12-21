@@ -1,0 +1,64 @@
+# Cycloidal reducer, 11:1, for a NEMA17 stepper. The motor turns a double eccentric (e = 1.5 mm);
+# two 11-lobe discs 180° apart roll inside 12 half-round pins on a 28 mm circle, so each disc
+# turns back 1/11 turn per input turn. Six output pins ride in holes in both discs
+# (hole = pin + e + gap) and carry that turn to the output plate: output = -input / 11.
+# check confirms e x pins / r < 1, no cusps (pin radius under the lobes' tightest curvature),
+# the hole sizes and that the two discs balance each other.
+#
+# Print: PETG, 0.2 mm layers, 3 walls, 30% infill. No supports:
+# - housing floor down (the pins are vertical ribs of the wall);
+# - discs flat;
+# - eccentric hub down (the change from one lobe to the other is a 45° slope);
+# - output plate face down, pins up.
+# Print every part apart and grease the lobes and pins.
+# Hardware:
+# - NEMA17 stepper (17HS4401 class): Ø22 x 2 mm boss, M3 holes on a 31 mm square, Ø5 mm shaft
+#   with a 0.5 mm flat, at least 22 mm long.
+# - 4x M3x6 socket head screws (heads sink into 3.2 mm counterbores under the discs; fit them
+#   before the discs).
+# - 608 bearing (8 x 22 x 7 mm) pressed into the output plate, riding on the eccentric's 8 mm
+#   journal: the output turns on the motor shaft.
+# - 3x M3 screws into the output plate's 2.5 mm holes to mount whatever it drives.
+units("mm")
+pins = 12
+R = 28
+pr = 3
+e = 1.5
+nout = 6
+orr = 3
+oat = 16
+
+# Housing: floor z 0..5 on the motor face, pin ring wall z 5..23.
+housing = cyl(32, 5, 128, at=(0, 0, 2.5))
+  | sub(cyl(11.2, 7, 64, at=(0, 0, 2.5)))
+  | sub(cyl(1.7, 7, 24, at=[(15.5, 15.5, 2.5), (15.5, -15.5, 2.5), (-15.5, 15.5, 2.5), (-15.5, -15.5, 2.5)]))
+  | sub(cyl(3.1, 3.3, 32, at=[(15.5, 15.5, 3.45), (15.5, -15.5, 3.45), (-15.5, 15.5, 3.45), (-15.5, -15.5, 3.45)]))
+  | add(cycloid_ring(pins, R, pr, h=18.1, rim=3.9, at=(0, 0, 13.95)))
+
+# Eccentric input: hub on the motor shaft, lobe at +e for disc 1 (z 5.5..13), a 45° shift to the
+# lobe at -e for disc 2 (z 16..23), then the 8 mm journal for the 608.
+lobe = 7
+ring1 = [(e + lobe*cos(rad(i*5)), lobe*sin(rad(i*5))) for i in range(72)]
+ring2 = [(-e + lobe*cos(rad(i*5)), lobe*sin(rad(i*5))) for i in range(72)]
+dbore = [(min(2.6*cos(rad(i*7.5)), 2.15), 2.6*sin(rad(i*7.5))) for i in range(48)]
+input = loft([(5.5, ring1), (13, ring1), (16, ring2), (23, ring2)], exact=true)
+  | add(cyl(9, 3.5, 64, at=(0, 0, 4.25)))
+  | add(cyl(4, 8.5, 48, at=(0, 0, 26.75)))
+  | sub(extrude2d(dbore, 2, 26))
+
+disc1 = cycloid_disc(pins, R, pr, e, h=6, bore=lobe + 0.4, out_pins=nout, out_r=orr, out_at=oat, at=(e, 0, 9.5))
+disc2 = cycloid_disc(pins, R, pr, e, h=6, bore=lobe + 0.4, out_pins=nout, out_r=orr, out_at=oat, phase=180, at=(-e, 0, 19.5))
+
+# Output: plate z 23.5..30.5 with a through seat for the 608, pins down to z = 6.
+output = cycloid_output(nout, orr, oat, 17.5, plate_r=22, t=7, bore=11.05, z0=6)
+  | sub(cyl(1.25, 9, 24, at=[(18*cos(rad(30)), 18*sin(rad(30)), 27), (18*cos(rad(150)), 18*sin(rad(150)), 27), (0, -18, 27)]))
+
+revolute(input)
+revolute(disc1, input, at=(e, 0, 0))
+revolute(disc2, input, at=(-e, 0, 0))
+revolute(output)
+cycloid_pair(disc1, housing)
+cycloid_pair(disc2, housing)
+cycloid_pair(disc1, output)
+cycloid_pair(disc2, output)
+drive(input, range=(0, 360))

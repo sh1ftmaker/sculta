@@ -1,0 +1,40 @@
+# Profile-shifted motor pinion: a 13-tooth pinion on a NEMA17 drives a 39-tooth wheel 3:1.
+# Below 17 teeth a 20° pinion is undercut; a shift of x >= (17 - 13) / 17 = 0.235 module moves
+# the cutter out and keeps the root full. The pair then sits at the working centre distance
+# gear_cd(..., shift=(x1, x2)) (52.47 here, standard 52), and check reports the working pressure
+# angle, the tip land the nozzle can print and the Lewis strength against the motor's torque.
+#
+# Print: PETG, 0.2 mm layers, 3 walls, 40% infill; gears and plate flat face down, no supports.
+# Print every part apart (the gears mesh with only backlash between them).
+# Hardware:
+# - NEMA17 stepper (17HS4401 class): 42.3 mm square, Ø22 x 2 mm boss, M3 holes on a 31 mm square,
+#   Ø5 mm shaft with a 0.5 mm flat, holding torque about 0.4 N·m = 400 N·mm.
+# - 4x M3x6 socket head screws (heads sink into 3.2 mm counterbores, clear of the wheel).
+# - 608 bearing (8 x 22 x 7 mm) pressed into the wheel; it turns on the printed 8 mm post
+#   (or swap the post for an M8 bolt).
+units("mm")
+m = 2
+z1 = 13
+z2 = 39
+x1 = 0.24
+face = 10
+cd = gear_cd(z1, z2, m, shift=(x1, 0))
+zc = 1 + face/2
+
+# Pinion: D-bore for the 5 mm shaft (flat 2.0 from the centre + 0.15 clearance).
+pinion = spur(z1, m, face, bore=2.6, dflat=2.15, shift=x1, at=(0, 0, zc))
+# Wheel: Ø22.2 seat for the 608's outer race, through the face.
+wheel = spur(z2, m, face, bore=11.1, at=(cd, 0, zc), rot=(0, 0, mesh_phase(z1, z2, 0)))
+
+# Base plate (z -5..0): the motor bolts to its underside, the wheel post stands on top.
+plate = box(cd + 34, 48, 5, at=(cd/2 - 7, 0, -2.5))
+  | sub(cyl(11.2, 7, 64, at=(0, 0, -2.5)))
+  | sub(cyl(1.7, 7, 24, at=[(15.5, 15.5, -2.5), (15.5, -15.5, -2.5), (-15.5, 15.5, -2.5), (-15.5, -15.5, -2.5)]))
+  | sub(cyl(3.1, 3.2, 32, at=[(15.5, 15.5, -1.6), (15.5, -15.5, -1.6), (-15.5, 15.5, -1.6), (-15.5, -15.5, -1.6)]))
+  | add(cyl(6, 1.05, 48, at=(cd, 0, 0.475)))
+  | add(cyl(3.95, 12.95, 48, at=(cd, 0, 6.425)))
+
+revolute(pinion)
+revolute(wheel, at=(cd, 0, 0))
+gear_pair(pinion, wheel, torque=400, material="petg")
+drive(pinion, range=(0, 360))
