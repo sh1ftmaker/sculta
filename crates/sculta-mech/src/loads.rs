@@ -54,14 +54,17 @@ pub const SPEC: &str = r#"LOADS AND CONTACT (forces in N, torques in N·mm, mass
       undriven joints settle under the loads; check reports the drive effort along the path (push / hold
       back, peak and where) and the holding force at the end
   slot(pin, slotted, at=(x,y,z), path=[p0, p1, ...], axis="z", name=)   the point at= on `pin` rides the
-                                          centre line of a straight (2 points) or polyline slot in `slotted`
+                                          centre line of a straight (2 points) or polyline slot in `slotted`;
+                                          (x, y) points take the z of at=
   slot(pin, slotted, at=, centre=(x,y,z), arc=(from, to), axis="z")   ... or an arc slot about centre through
                                           at= (angles in degrees from +X); the slot ends are stops; running off
                                           them is an ERROR; check reports how much of the slot the pin uses
   slot_cut(path=[...] | centre=, arc=(from, to), r=, width=, h=)   slot-shaped solid (round ends) in the XY
-                                          plane at the path's height, h tall, to cut() from the slotted part
+                                          plane, centred on the path's height (give (x, y, z) points), h tall,
+                                          to cut() from the slotted part; width = pin diameter + 2 x clearance
   engage(a, b, when=("fork", lo, hi), ratio=1, name=)   dog clutch: joint b = ratio x joint a while joint
-                                          "fork" is inside lo..hi (b holds outside); also by=fork, window=(lo, hi)
+                                          "fork" is inside lo..hi, locked where it crossed in; outside, b is free
+                                          (it settles under the loads or on a stop); also by=fork, window=(lo, hi)
   advantage(input, output, arm=, out_arm=, hand=, name=)   mechanical advantage (output force / input force,
                                           input pushed at arm= from its axis), dead centres; hand= N gives the
                                           output force along the path (toggle clamps)

@@ -439,3 +439,78 @@ drive(g1, range=(0, 90))
     let e = d.end.abs();
     assert!((e - 50.0).abs() < 0.1, "pinion holds {e}: {}", rep.text());
 }
+
+#[test]
+fn dog_winch_lifts_only_while_the_pin_is_in() {
+    let rep = check(&example("dog_winch"), Some(240));
+    assert_eq!(rep.issues, 0, "{}", rep.text());
+    let kinds: Vec<&str> = rep.events.iter().map(|e| e.kind.as_str()).collect();
+    assert_eq!(
+        kinds,
+        ["engaged", "leave_stop", "disengaged", "stop"],
+        "{}",
+        rep.text()
+    );
+    assert!(
+        rep.events[0].at.contains("crank=45°"),
+        "{}",
+        rep.events[0].at
+    );
+    assert!(
+        rep.events[2].at.contains("crank=105°"),
+        "{}",
+        rep.events[2].at
+    );
+    // Engaged from 45° to 105°: the drum turns 60° and winds 12 mm x 60° of cord.
+    let [_, hi] = travel(&rep, "hook");
+    assert!((hi - 12.0 * 60f64.to_radians()).abs() < 0.1, "hook {hi}");
+    // Lifting 500 g on a 12 mm drum: m g r.
+    let loads = rep.loads.as_ref().expect("loads");
+    let crank = loads
+        .drives
+        .iter()
+        .find(|d| d.drive == "crank")
+        .expect("crank");
+    let [push, _] = crank.push.expect("push");
+    assert!((push - 0.5 * 9.81 * 12.0).abs() < 0.3, "{}", rep.text());
+}
+
+#[test]
+fn pin_resting_on_a_slot_end_is_an_event_not_an_error() {
+    // An arm hangs from a pin in an arc slot of a plate that turns about the same axis: the
+    // slot's end holds the arm up until the plate has turned 70°, then the arm hangs straight
+    // down, until the slot's start reaches it at 120° and carries it on.
+    let rep = check(
+        &script(
+            r#"
+units("mm")
+base = box(10, 4, 10, at=(0, 20, 0))
+plate = box(130, 4, 130, at=(0, 10, 0))
+arm = box(56, 6, 6, at=(25, 0, 0))
+revolute(plate, at=(0, 0, 0), axis="y")
+revolute(arm, at=(0, 0, 0), axis="y")
+slot(arm, plate, at=(50, 0, 0), centre=(0, 0, 0), arc=(-30, 20), axis="y")
+gravity()
+drive(plate, range=(0, 130))
+"#,
+        ),
+        None,
+    );
+    assert_eq!(rep.issues, 0, "{}", rep.text());
+    let ev: Vec<(&str, &str)> = rep
+        .events
+        .iter()
+        .map(|e| (e.kind.as_str(), e.at.as_str()))
+        .collect();
+    assert_eq!(
+        ev,
+        [("slot_leave", "plate=70°"), ("slot_stop", "plate=120°")],
+        "{}",
+        rep.text()
+    );
+    let [lo, hi] = travel(&rep, "arm");
+    assert!(
+        (lo - 20.0).abs() < 1e-3 && (hi - 100.0).abs() < 1e-3,
+        "{lo}..{hi}"
+    );
+}

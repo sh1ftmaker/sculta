@@ -13,7 +13,8 @@ pub struct Event {
     pub s: f64,
     /// Drive values there, e.g. "lever=30°".
     pub at: String,
-    /// "engage", "hold", "stop", "leave_stop", "slot_end", "slot_back", "index", "lock", "rise",
+    /// "engage", "hold", "stop", "leave_stop", "slot_end" (runs off: an error), "slot_back",
+    /// "slot_stop" (comes to rest on an end), "slot_leave", "index", "lock", "rise",
     /// "fall", "dwell", "engaged", "disengaged", "dead_centre".
     pub kind: String,
     /// Coupling, joint, slot or advantage name.
@@ -214,11 +215,16 @@ fn state(m: &Mechanism, w: &Watch, q: &[f64], refs: &AngleRefs, s: f64) -> i8 {
         }
         Watch::Slot { k } => {
             let sl = &m.extras.slots[*k];
+            // -2 off the start, -1 resting on it, 0 inside, 1 resting on the end, 2 off it.
             let x = sl.s0 + q[sl.var];
-            let tol = 1e-7 * m.length_scale;
+            let (tol, len) = (1e-6 * m.length_scale, sl.path.len());
             if x < -tol {
+                -2
+            } else if x <= tol {
                 -1
-            } else if x > sl.path.len() + tol {
+            } else if x > len + tol {
+                2
+            } else if x >= len - tol {
                 1
             } else {
                 0
@@ -322,7 +328,8 @@ fn describe(m: &Mechanism, w: &Watch, from: i8, to: i8) -> (String, String, Stri
         }
         Watch::Slot { k } => {
             let sl = &m.extras.slots[*k];
-            if to != 0 {
+            let end = |v: i8| if v < 0 { "start" } else { "end" };
+            if to.abs() == 2 {
                 (
                     "slot_end".into(),
                     sl.name.clone(),
@@ -330,16 +337,38 @@ fn describe(m: &Mechanism, w: &Watch, from: i8, to: i8) -> (String, String, Stri
                         "ERROR slot {}: the pin on {} runs off the {} of the slot in {}",
                         sl.name,
                         body(sl.pin),
-                        if to < 0 { "start" } else { "end" },
+                        end(to),
                         body(sl.slotted)
                     ),
                     true,
                 )
-            } else {
+            } else if from.abs() == 2 {
                 (
                     "slot_back".into(),
                     sl.name.clone(),
                     format!("slot {}: the pin comes back into the slot", sl.name),
+                    false,
+                )
+            } else if to != 0 {
+                (
+                    "slot_stop".into(),
+                    sl.name.clone(),
+                    format!(
+                        "slot {}: the pin comes to rest on the {} of the slot",
+                        sl.name,
+                        end(to)
+                    ),
+                    false,
+                )
+            } else {
+                (
+                    "slot_leave".into(),
+                    sl.name.clone(),
+                    format!(
+                        "slot {}: the pin leaves the {} of the slot",
+                        sl.name,
+                        end(from)
+                    ),
                     false,
                 )
             }
@@ -380,6 +409,7 @@ fn describe(m: &Mechanism, w: &Watch, from: i8, to: i8) -> (String, String, Stri
 
 /// Find the events of `run`, each located to a small fraction of a frame step.
 pub fn find(m: &Mechanism, run: &Run) -> Vec<Event> {
+
     let ws = watches(m);
     let n = run.frames.len().min(run.refs.len());
     if ws.is_empty() || n < 2 {
@@ -424,6 +454,19 @@ pub fn find(m: &Mechanism, run: &Run) -> Vec<Event> {
             });
         }
     }
-    out.sort_by(|a, b| a.s.total_cmp(&b.s));
+    // Same place: causes (couplings, engagement) before effects (stops, slot ends).
+    let effect = |e: &Event| {
+        matches!(
+            e.kind.as_str(),
+            "stop" | "leave_stop" | "slot_end" | "slot_back" | "slot_stop" | "slot_leave"
+        )
+    };
+    out.sort_by(|a, b| {
+        if (a.s - b.s).abs() > 1e-6 {
+            a.s.total_cmp(&b.s)
+        } else {
+            effect(a).cmp(&effect(b)).then(a.s.total_cmp(&b.s))
+        }
+    });
     out
 }

@@ -128,6 +128,25 @@ pub fn settle(m: &Mechanism, q: &mut [f64], free: &[usize], refs: &AngleRefs) {
             .flatten()
     };
     let mut free: Vec<usize> = free.to_vec();
+    // Start inside the stops: solving the drive step may have carried a bounded variable (a pin
+    // pushed along its slot, a joint against its range) past one. Put it back on the stop.
+    let mut trial = q.to_vec();
+    let mut held = Vec::new();
+    for &var in &free {
+        if let Some((lo, hi)) = bound(var) {
+            if trial[var] < lo || trial[var] > hi {
+                trial[var] = trial[var].clamp(lo, hi);
+                held.push(var);
+            }
+        }
+    }
+    if !held.is_empty() {
+        let rest: Vec<usize> = free.iter().copied().filter(|v| !held.contains(v)).collect();
+        if m.solve(&mut trial, &rest, refs).is_ok() {
+            q.copy_from_slice(&trial);
+            free = rest;
+        }
+    }
     let mut hard = Vec::new();
     let mut soft = Vec::new();
     m.soft_residuals(q, refs, &mut soft);

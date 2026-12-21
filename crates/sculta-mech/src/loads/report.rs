@@ -226,7 +226,7 @@ pub fn analyse(m: &Mechanism, run: &Run) -> Analysis {
                 continue;
             };
             let big = curve.iter().fold(0.0f64, |a, p| a.max(p.effort.abs()));
-            let tiny = (1e-6 * big).max(1e-6 * load_scale(m)).max(1e-12);
+            let tiny = (1e-6 * big).max(1e-4 * load_scale(m)).max(1e-12);
             let mut push: Option<[f64; 2]> = None;
             let mut hold: Option<[f64; 2]> = None;
             for p in &curve {
