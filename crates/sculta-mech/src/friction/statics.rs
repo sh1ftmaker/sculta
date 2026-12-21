@@ -1400,13 +1400,24 @@ impl Prep {
                 st.friction = (1.0 - eta) * ft.abs();
             }
             MeshKind::Rack { z, pa, .. } => {
-                let eta = table::spur_efficiency(mu, *z, f64::INFINITY, false, 0.0, *pa);
+                // A cord pulls along the slide through the part, with no tooth sliding.
+                let eta = if cf.cord {
+                    1.0
+                } else {
+                    table::spur_efficiency(mu, *z, f64::INFINITY, false, 0.0, *pa)
+                };
                 loss(eta, qf, st);
                 let ft = -lc / mm;
-                let fr = add(mul(cp.s_hat, ft), mul(cp.dh, ft.abs() * cp.tan_pa));
+                let sep = if cf.cord { 0.0 } else { cp.tan_pa };
+                let fr = add(mul(cp.s_hat, ft), mul(cp.dh, ft.abs() * sep));
+                let at_b = if cf.cord {
+                    self.pose.t[cp.bb].apply(m.bodies[cp.bb].aabb.center())
+                } else {
+                    cp.p
+                };
                 wr.push(Wrench {
                     body: cp.bb,
-                    at: cp.p,
+                    at: at_b,
                     f: fr,
                     m: zero,
                 });
@@ -1622,7 +1633,8 @@ pub struct PoseResult {
     /// Starting from rest here (max(μs, μk)): efforts, and the jam if it cannot start.
     pub e_break: Vec<f64>,
     pub jam_break: Option<(Elem, ElemState)>,
-    /// With the top of the μ band: the jam if it would not move.
+    /// With the top of the μ band: efforts, and the jam if it would not move.
+    pub e_worst: Vec<f64>,
     pub jam_worst: Option<(Elem, ElemState)>,
     /// Holding check per drive with the drive released.
     pub hold: Vec<Option<Hold>>,
@@ -1705,6 +1717,7 @@ pub fn run(m: &Mechanism, run: &Run) -> Option<RunResult> {
         let worst = prep.solve(m, fr, &tau, Mu::Worst);
         let e: Vec<f64> = (0..nd).map(|d| user(m, d, sol.effort[d])).collect();
         let e_break: Vec<f64> = (0..nd).map(|d| user(m, d, brk.effort[d])).collect();
+        let e_worst: Vec<f64> = (0..nd).map(|d| user(m, d, worst.effort[d])).collect();
         let big = 1.0 + prep.grad_v.iter().map(|x| x.abs()).fold(0.0, f64::max);
         let mut hold = Vec::new();
         for d in 0..nd {
@@ -1750,6 +1763,7 @@ pub fn run(m: &Mechanism, run: &Run) -> Option<RunResult> {
             jam: sol.jam,
             e_break,
             jam_break: jam_state(&brk, &elems),
+            e_worst,
             jam_worst: jam_state(&worst, &elems),
             hold,
         });

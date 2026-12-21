@@ -53,6 +53,8 @@ pub struct DriveFriction {
     pub hold_ideal: Option<[f64; 2]>,
     /// Largest push to start from rest (max(μs, μk)).
     pub breakaway: Option<[f64; 2]>,
+    /// Largest push with μ at the top of its band (for sizing a motor or a knob).
+    pub push_worst: Option<[f64; 2]>,
     /// Work out over work in across the run (when the drive does the work).
     pub efficiency: Option<f64>,
     pub end: Option<HoldCheck>,
@@ -116,14 +118,20 @@ fn fmt(x: f64) -> String {
     }
 }
 
+/// A coefficient: up to four decimals (rolling bearings run at 0.0015).
+fn mu_txt(x: f64) -> String {
+    let s = format!("{x:.4}");
+    s.trim_end_matches('0').trim_end_matches('.').to_string()
+}
+
 fn deg(x: f64) -> String {
     format!("{:.1}", x.to_degrees())
 }
 
 fn sig(x: f64) -> String {
     let a = x.abs();
-    let s = if a >= 1e5 {
-        return format!("{x:.3e}");
+    let s = if a >= 1e5 || (a < 1e-3 && a > 0.0) {
+        return format!("{x:.2e}");
     } else if a >= 100.0 {
         format!("{x:.0}")
     } else if a >= 10.0 {
@@ -173,22 +181,26 @@ fn pair_text(c: &Coeffs) -> String {
         format!(
             "{} μk {}, μs {} (set by the script)",
             c.pair,
-            fmt(c.mu_k),
-            fmt(c.mu_s)
+            mu_txt(c.mu_k),
+            mu_txt(c.mu_s)
         )
     } else {
         format!(
             "{} μk {} (band {}–{}{}), μs {}",
             c.pair,
-            fmt(c.mu_k),
-            fmt(c.mu_k_lo),
-            fmt(c.mu_k_hi),
+            mu_txt(c.mu_k),
+            mu_txt(c.mu_k_lo),
+            mu_txt(c.mu_k_hi),
             if c.measured_k {
                 ""
+            } else if c.basis == table::ROLLING_BASIS {
+                "; a judgment, not from the data"
+            } else if c.basis == table::UNKNOWN.basis {
+                "; a fallback: the table has no row for this pair"
             } else {
                 "; an estimate: no printed-on-printed μk has been measured"
             },
-            fmt(c.mu_s)
+            mu_txt(c.mu_s)
         )
     };
     if let Some(w) = &c.stand_in {
@@ -345,6 +357,7 @@ fn mesh(m: &Mechanism, cf: &CouplingFriction) -> Option<MeshFriction> {
             out.kind = "bevel mesh".into();
             out.efficiency = table::bevel_efficiency(mu, z.0, z.1, delta.0, delta.1, *pa);
         }
+        MeshKind::Rack { .. } if cf.cord => return None,
         MeshKind::Rack { z, pa, .. } => {
             out.kind = "rack mesh".into();
             out.efficiency = table::spur_efficiency(mu, *z, f64::INFINITY, false, 0.0, *pa);
@@ -649,13 +662,14 @@ pub fn analyse(m: &Mechanism, run: &Run) -> Option<FrictionReport> {
         let with = series(&|p| p.jam.is_none().then(|| p.e[di]));
         let ideal = series(&|p| Some(p.e0[di]));
         let brk = series(&|p| p.jam_break.is_none().then(|| p.e_break[di]));
+        let wst = series(&|p| p.jam_worst.is_none().then(|| p.e_worst[di]));
         let tiny = 1e-6
             * ideal
                 .iter()
                 .chain(&with)
                 .map(|v| v.0.abs())
                 .fold(0.0, f64::max)
-            + 1e-12;
+            + 1e-6; // below a micronewton (·mm) is solver noise
         let peaks = |vals: &[(f64, f64)]| {
             let mut push: Option<[f64; 2]> = None;
             let mut hold: Option<[f64; 2]> = None;
@@ -672,6 +686,7 @@ pub fn analyse(m: &Mechanism, run: &Run) -> Option<FrictionReport> {
         let (push, hold) = peaks(&with);
         let (push0, hold0) = peaks(&ideal);
         let (breakaway, _) = peaks(&brk);
+        let (push_worst, _) = peaks(&wst);
         // Work along the run (trapezoids in the drive's own units).
         let qx: Vec<f64> = run
             .frames
@@ -751,6 +766,15 @@ pub fn analyse(m: &Mechanism, run: &Run) -> Option<FrictionReport> {
                 ));
             }
         }
+        if let Some(w) = push_worst {
+            let top = breakaway.or(push).map_or(0.0, |b| b[0]);
+            if w[0] > 1.02 * top {
+                parts.push(format!(
+                    "with μ at the top of its band, up to {} {unit} (the worst case)",
+                    sig(w[0])
+                ));
+            }
+        }
         if let Some(e) = efficiency {
             parts.push(format!("efficiency over the run {}", pct(e)));
         }
@@ -824,6 +848,7 @@ pub fn analyse(m: &Mechanism, run: &Run) -> Option<FrictionReport> {
             push_ideal: push0,
             hold_ideal: hold0,
             breakaway,
+            push_worst,
             efficiency,
             end,
             worst,

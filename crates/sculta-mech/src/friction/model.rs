@@ -121,6 +121,9 @@ pub struct CouplingFriction {
     /// Spur and rack meshes: the teeth's mid-plane, as a coordinate along the driving gear's
     /// axis (modelled pose), where the contact force acts.
     pub plane: Option<f64>,
+    /// A rack_pair whose rack does not reach the pinion: a cord or tape wound on a drum, pulling
+    /// the part along its slide (no tooth sliding, no separating force).
+    pub cord: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -473,6 +476,32 @@ fn slide_geom(m: &Mechanism, ji: usize, notes: &mut Vec<String>) -> JointGeom {
     }
 }
 
+/// A bought motor whose body the joint's axis runs through (its shaft turns in the motor's
+/// bearings): the motor's label.
+fn motor_on_axis(m: &Mechanism, ji: usize) -> Option<String> {
+    let j = &m.joints[ji];
+    let a = j.axis.normalized();
+    m.bodies.iter().enumerate().find_map(|(bi, b)| {
+        if bi == j.child {
+            return None;
+        }
+        let v = crate::hardware::vitamin_of(&b.mesh)?;
+        let lv = v.to_ascii_lowercase();
+        if !(lv.contains("motor") || lv.contains("stepper") || lv.contains("servo")) {
+            return None;
+        }
+        let bb = &b.aabb;
+        let t = sub(bb.center(), j.at).dot(a);
+        let p = add(j.at, mul(a, t));
+        let e = 1e-3 * m.length_scale;
+        let inside = |x: f64, lo: f64, hi: f64| x >= lo - e && x <= hi + e;
+        (inside(p.x, bb.min.x, bb.max.x)
+            && inside(p.y, bb.min.y, bb.max.y)
+            && inside(p.z, bb.min.z, bb.max.z))
+        .then_some(v)
+    })
+}
+
 /// Ball radius: the innermost sphere of vertices about `at` on either part.
 fn ball_radius(m: &Mechanism, ji: usize) -> Option<f64> {
     let j = &m.joints[ji];
@@ -591,7 +620,14 @@ pub fn attach(m: &mut Mechanism, decls: &Decls) -> Result<(), String> {
             JointKind::Fixed | JointKind::Flexure(_) | JointKind::BladeSlide(_) => JointGeom::None,
             JointKind::Revolute | JointKind::Cylindrical => {
                 let (mut r, len, centre, found) = pin_geom(m, ji, given);
+                let motor = motor_on_axis(m, ji).filter(|_| ov.and_then(|o| o.mu).is_none());
                 match runs.get(ji).copied().flatten() {
+                    // A motor's shaft turns in the motor's own ball bearings.
+                    _ if motor.is_some() => {
+                        let label = motor.unwrap_or_default();
+                        c = table::rolling(&label, false);
+                        bearing = Some(format!("{label} bearing"));
+                    }
                     Some(crate::hardware::Runs::Bearing {
                         label,
                         linear: false,
@@ -697,16 +733,24 @@ pub fn attach(m: &mut Mechanism, decls: &Decls) -> Result<(), String> {
         let c = adjust(base.clone(), &d, ov.and_then(|o| o.mu));
         let mut cn = Vec::new();
         let kind = coupling_kind(m, ci, &mut cn);
-        if !matches!(kind, MeshKind::Ideal) {
+        let plane = mesh_plane(m, ci, &kind);
+        let cord = rack_is_cord(m, ci, &kind, plane);
+        if !matches!(kind, MeshKind::Ideal) && !cord {
             used.push((base, cp.name.clone(), ov.and_then(|o| o.mu)));
         }
-        let plane = mesh_plane(m, ci, &kind);
+        if cord {
+            cn.push(format!(
+                "{}: the rack does not reach the pinion, so it is taken as a cord or tape on a drum (no tooth friction)",
+                cp.name
+            ));
+        }
         couplings.push(CouplingFriction {
             coupling: ci,
             kind,
             c,
             notes: cn,
             plane,
+            cord,
         });
     }
     for o in &fd.couplings {
@@ -793,6 +837,36 @@ fn mesh_plane(m: &Mechanism, ci: usize, kind: &MeshKind) -> Option<f64> {
         }
         _ => None,
     }
+}
+
+/// A rack_pair whose "rack" lies clear of the pinion's pitch point (a cord tied to a part).
+fn rack_is_cord(m: &Mechanism, ci: usize, kind: &MeshKind, plane: Option<f64>) -> bool {
+    let cp = &m.couplings[ci];
+    let (MeshKind::Rack { r, .. }, CouplingModel::Linear { va, vb, .. }) = (kind, &cp.model) else {
+        return false;
+    };
+    let (jp, js) = (&m.joints[m.var_joint[*va]], &m.joints[m.var_joint[*vb]]);
+    let (e, sd) = (jp.axis.normalized(), js.axis.normalized());
+    let bb = &m.bodies[cp.b_body].aabb;
+    // The pinion's pitch point, in the teeth's mid-plane.
+    let at = match plane {
+        Some(z) => add(jp.at, mul(e, z - jp.at.dot(e))),
+        None => jp.at,
+    };
+    let to = sub(bb.center(), at);
+    let u = sub(sub(to, mul(e, to.dot(e))), mul(sd, to.dot(sd)));
+    if u.len() < 1e-9 {
+        return false;
+    }
+    let p = add(at, mul(u.normalized(), *r));
+    let out = |x: f64, lo: f64, hi: f64| (lo - x).max(x - hi).max(0.0);
+    let d = Vec3::new(
+        out(p.x, bb.min.x, bb.max.x),
+        out(p.y, bb.min.y, bb.max.y),
+        out(p.z, bb.min.z, bb.max.z),
+    )
+    .len();
+    d > (0.5 * r).max(2.0 / m.unit_mm)
 }
 
 fn coupling_kind(m: &Mechanism, ci: usize, notes: &mut Vec<String>) -> MeshKind {

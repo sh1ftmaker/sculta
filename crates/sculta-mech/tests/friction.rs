@@ -403,3 +403,25 @@ fn default_pair_is_pla_on_pla_and_says_it_is_an_estimate() {
     assert!(p.sources.iter().any(|s| s.starts_with("Santana2021")));
     assert!(rep.text().contains("an estimate"), "{}", rep.text());
 }
+
+/// A rope on a drum modelled with rack_pair (the "rack" is a hook far from the drum) pulls the
+/// hook along its slide: no tooth friction and no false jam.
+#[test]
+fn rope_on_a_drum_is_not_a_rack() {
+    let path = format!("{}/examples/dog_winch.sculta", env!("CARGO_MANIFEST_DIR"));
+    let mut src = std::fs::read_to_string(&path).expect("example script");
+    src.push_str("\nfriction()\n");
+    let rep = check(&script(&src), None);
+    let fr = friction(&rep);
+    assert!(fr.jams.is_empty(), "{}", rep.text());
+    assert!(fr.meshes.is_empty(), "{:?}", fr.meshes);
+    assert!(rep.text().contains("taken as a cord"), "{}", rep.text());
+    let d = fr
+        .drives
+        .iter()
+        .find(|d| d.drive == "crank")
+        .expect("crank");
+    let [push, _] = d.push.expect("push");
+    let [ideal, _] = d.push_ideal.expect("ideal");
+    assert!(push > ideal && push < 1.3 * ideal, "{push} vs {ideal}");
+}

@@ -28,25 +28,29 @@ use sculta_lang::ext::{ExtArgs, ExtVal};
 pub const NAMES: &[&str] = &["friction"];
 
 /// Lines for `sculta-mech spec`.
-pub const SPEC: &str = r#"FRICTION (Coulomb, quasi-static; off unless friction() is called)
+pub const SPEC: &str = r#"FRICTION (Coulomb, quasi-static; off unless friction() is called; a screen, not a measurement)
   friction(pair=, mu=, static=, lubricated=false, drag=0)
-                                          turn friction on: pair="pla/pla" (also petg, abs, pa12, pp, tpu,
-                                          steel, brass, aluminium; order free) for every contact, or by
-                                          default each contact's pair from its parts' materials (mat("petg"),
-                                          mass(material=), gravity(material=), bought steel parts; else pla);
+                                          turn friction on: pair="pla/pla" (also petg, abs, pa (pa12, nylon),
+                                          pp, tpu, pom, ptfe, steel, brass, aluminium; order free) for every
+                                          contact, or by default each contact's pair from its parts' materials
+                                          (mat("petg"), mass(material=), gravity(material=), bought steel
+                                          parts; else pla); coefficients per pair from a sourced table, with
+                                          a screening band; printed-on-printed kinetic values are estimates.
                                           mu= / static= override the kinetic / static coefficient;
-                                          lubricated=true uses the greased figures; drag= N·mm adds a constant
-                                          torque to every plain revolute (print-in-place stiffness)
+                                          lubricated=true uses the greased figures (while the grease lasts);
+                                          drag= N·mm adds a constant torque to every plain revolute
+                                          (print-in-place stiffness)
   per element: mu= on revolute, slider, ball_joint, universal, cylindrical, gear_pair, rack_pair,
       lead_screw, cam_follower and slot; pin= (radius of the pin or ball) on revolute, ball_joint,
       universal, cylindrical (default: measured from the bore or pin, else 1.5 mm)
   drive(..., at=(x,y,z))                  where a hand or motor pushes the driven part (a slide pulled by
                                           a corner handle cocks in its guide); default: on the joint's axis
-      check reports the effort with friction next to the frictionless one, the efficiency over the run,
-      whether the loads back-drive the mechanism with the drive released (static friction), the joints
-      and meshes that lose most, worm and screw efficiency both ways, and an ERROR where a mechanism
-      jams (the effort grows without bound: a slide pushed far off its centre line, a steep cam, a
-      self-locking screw driven from the nut)
+      check reports the effort with friction (kinetic μ) next to the frictionless one, the effort to
+      start from rest (max of static and kinetic μ), the efficiency over the run, whether the loads
+      back-drive the mechanism with the drive released, worm and screw efficiency both ways and
+      self-locking by the friction-angle test, the joints and meshes that lose most, an ERROR where a
+      mechanism jams from rest (a slide pushed beyond L/(2μ) off its centre line, a steep cam, a
+      self-locking screw driven from the nut) and a warning where it would jam at the top of the μ band
 "#;
 
 pub const AREA: Area = Area {
