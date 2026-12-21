@@ -336,6 +336,26 @@ fn bound(m: &Mechanism, vi: usize) -> Option<(f64, f64)> {
         .flatten()
 }
 
+fn on_stop(m: &Mechanism, vi: usize, x: f64, (lo, hi): (f64, f64)) -> bool {
+    let tol = if m.var_angular[vi] {
+        1e-6
+    } else {
+        1e-6 * m.length_scale
+    };
+    x <= lo + tol || x >= hi - tol
+}
+
+/// Variables on a stop at frame `k` that are still on it at frame `to`.
+fn stays_on(m: &Mechanism, run: &Run, k: usize, to: usize) -> Vec<bool> {
+    let (a, b) = (&run.frames[k].q, &run.frames[to].q);
+    (0..m.nvar)
+        .map(|vi| match bound(m, vi) {
+            Some(r) => !on_stop(m, vi, a[vi], r) || on_stop(m, vi, b[vi], r),
+            None => true,
+        })
+        .collect()
+}
+
 /// Rigid twist about `c`: component k < 3 turns about axis k, k >= 3 translates along k - 3.
 fn twist(c: Vec3, k: usize, h: f64) -> Rigid {
     let e = [v(1.0, 0.0, 0.0), v(0.0, 1.0, 0.0), v(0.0, 0.0, 1.0)][k % 3];
@@ -382,7 +402,15 @@ fn unit(x: Vec3) -> Vec3 {
 
 impl Prep {
     /// Everything that depends on the pose alone.
-    pub(crate) fn new(m: &Mechanism, fr: &Friction, q: &[f64], refs: &AngleRefs) -> Prep {
+    /// `stays(vi)`: a variable resting on a stop stays on it for the motion in hand (a stop
+    /// only holds while the motion does not lift the part off it).
+    pub(crate) fn new(
+        m: &Mechanism,
+        fr: &Friction,
+        q: &[f64],
+        refs: &AngleRefs,
+        stays: &dyn Fn(usize) -> bool,
+    ) -> Prep {
         let pose = Pose::new(m, q, refs);
         let nvar = m.nvar;
         let mut r0 = Vec::new();
@@ -424,12 +452,7 @@ impl Prep {
                 continue;
             }
             if let Some((lo, hi)) = bound(m, vi) {
-                let tol = if m.var_angular[vi] {
-                    1e-6
-                } else {
-                    1e-6 * m.length_scale
-                };
-                if q[vi] <= lo + tol || q[vi] >= hi - tol {
+                if on_stop(m, vi, q[vi], (lo, hi)) && stays(vi) {
                     let mut row = vec![0.0; nvar];
                     row[vi] = 1.0;
                     j.push(row);
@@ -1625,7 +1648,12 @@ pub fn run(m: &Mechanism, run: &Run) -> Option<RunResult> {
                 }
             })
             .collect();
-        let prep = Prep::new(m, fr, &f.q, refs);
+        // Forward along the run, and back toward the last pose for the holding check: a stop
+        // the motion lifts off carries nothing.
+        let fwd = stays_on(m, run, k, k1);
+        let bwd = stays_on(m, run, k, k0);
+        let prep = Prep::new(m, fr, &f.q, refs, &|vi| fwd[vi]);
+        let back_prep = (fwd != bwd).then(|| Prep::new(m, fr, &f.q, refs, &|vi| bwd[vi]));
         let b0: Vec<f64> = prep.grad_v.iter().map(|g| -g).collect();
         let l0 = prep.lambda(&b0);
         let e0: Vec<f64> = (0..nd)
@@ -1646,11 +1674,25 @@ pub fn run(m: &Mechanism, run: &Run) -> Option<RunResult> {
                 continue;
             }
             let back = -g0.signum();
+            // Pushed into the drive's own end stop: the stop holds it.
+            let dv = m.drives[d].var;
+            if let Some((lo, hi)) = bound(m, dv) {
+                let x = f.q[dv];
+                if on_stop(m, dv, x, (lo, hi)) && ((back < 0.0) == (x - lo < hi - x)) {
+                    hold.push(None);
+                    continue;
+                }
+            }
+            let hp = if xdot[d] * back > 0.0 {
+                &prep
+            } else {
+                back_prep.as_ref().unwrap_or(&prep)
+            };
             let mut xd = vec![0.0; nd];
             xd[d] = back;
-            let tb = prep.tangent(&xd);
-            let sb = prep.solve(m, fr, &tb, Mu::Break);
-            let sk = prep.solve(m, fr, &tb, Mu::Kinetic);
+            let tb = hp.tangent(&xd);
+            let sb = hp.solve(m, fr, &tb, Mu::Break);
+            let sk = hp.solve(m, fr, &tb, Mu::Kinetic);
             hold.push(Some(Hold {
                 back,
                 e: user(m, d, sb.effort[d]),
