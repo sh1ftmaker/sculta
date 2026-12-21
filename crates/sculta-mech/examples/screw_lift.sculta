@@ -1,20 +1,60 @@
 # Worm-driven screw lift: a two-start worm turns a 20-tooth wheel (10:1); the wheel carries a
 # two-start lead screw (6 mm per turn) that lifts a nut on a slide by 6 mm per 10 worm turns.
+#
+# Print: PLA, 0.2 mm layers, no supports. Five parts, printed apart (default backlash; 0.35 mm
+#   clearance on the printed pins and in the bearing holes):
+#   frame - plate on the bed: centre pin, guide bar and two worm bearings with 45° roofed holes.
+#   wheel - worm wheel on the bed, lead screw standing up (45° thread flanks print upright).
+#   nut   - flat, its arm on the bed.
+#   wm    - the worm, standing on one end (its 30° flanks overhang no more than 60°); its hex
+#           bore takes the crank.
+#   crank - standing on its knob.
+# Hardware: none.
+# Assemble: set the wheel on the centre pin; thread the nut down the screw, its arm sliding over
+#   the guide bar; hold the worm between the bearings and push the crank's hex through bearing,
+#   worm and bearing. Ten turns of the knob lift the nut 6 mm.
 units("mm")
 m = 1.5
 zw = 20
-d = 15
+d = 15               # worm pitch diameter
+pa = 30              # pressure angle: 30° keeps the worm's lower flanks printable upright
 cd = worm_cd(zw, m, d)
-wheel = worm_wheel(zw, m, starts=2, worm_d=d, bore=0, rot=(0, 0, tooth_phase(zw, 90)))
-wm = worm(m, starts=2, d=d, length=24, bore=2.5, phase=worm_phase(2), at=(0, cd, 0), rot=(0, 90, 0))
-rod = screw_rod(12, 3, 40, starts=2, at=(0, 0, 4))
-nut = screw_nut(12, 3, 10, starts=2, along=21, at=(0, 0, 25))
-guide = box(4, 4, 40, at=(19, 0, 30))
+gap = 0.5            # running gap between parts
+pin_r = 2.5          # printed centre pin: 5 mm
+fit = 0.35           # radial clearance of a part turning on a pin or in a hole
+hex_r = 3            # crank shaft hex (corner radius)
+z_rod = 3.6          # the screw starts just inside the wheel's top face
+z_nut = 25
+wheel = worm_wheel(zw, m, starts=2, worm_d=d, pa=pa, bore=pin_r + fit, rot=(0, 0, tooth_phase(zw, 90)))
+  | add(screw_rod(12, 3, 40, starts=2, flank=45, bore=pin_r + fit, at=(0, 0, z_rod)))
+wm = worm(m, starts=2, d=d, length=24, pa=pa, phase=worm_phase(2), at=(0, cd, 0), rot=(0, 90, 0))
+  | sub(cyl(hex_r + 0.2, 40, segs=6, axis="x", at=(0, cd, 0)))
+crank = cyl(hex_r, 35, segs=6, axis="x", at=(-0.5, cd, 0))
+  | add(cyl(8, 6, axis="x", at=(20, cd, 0)))
+# The nut's arm forks around the guide bar, so the nut slides but cannot turn.
+gx = 20.5            # guide bar centre (6 x 6), clear of the wheel's 16.5 mm tips
+nut = screw_nut(12, 3, 10, starts=2, flank=45, along=z_nut - z_rod, at=(0, 0, z_nut))
+  | add(box(19, 10, 10, z0=z_nut, at=(8 + 19/2, 0, 0)))
+  | sub(box(6 + 2*fit, 6 + 2*fit, 30, at=(gx, 0, z_nut)))
+
+# Frame: plate under the worm's tips, a standoff and pin for the wheel, the guide bar and two
+# bearings for the crank shaft (teardrop holes, roof up).
+z_plate = -d/2 - m - gap
+hr = hex_r + fit
+def bearing(x) = box(4, 14, 7 - z_plate, z0=z_plate - 0.1, at=(x, cd, 0))
+  | sub(cyl(hr, 10, axis="x", at=(x, cd, 0)))
+  | sub(box(10, 1.9*hr, 1.9*hr, rot=(45, 0, 0), at=(x, cd, 0)) | intersect(box(11, 2*hr, 1.25*hr, at=(x, cd, 1.375*hr))))
+frame = box(52, 56, 3, z0=z_plate - 3, at=(4, 8, 0))
+  | add(cyl(6, -3.75 - gap - z_plate + 0.1, z0=z_plate - 0.1))
+  | add(cyl(pin_r, 15 - z_plate, z0=z_plate - 0.1))
+  | add(box(6, 6, 50 - z_plate, z0=z_plate - 0.1, at=(gx, 0, 0)))
+  | add(bearing(-14.5))
+  | add(bearing(14.5))
 
 revolute(wm, at=(0, cd, 0), axis="x")
+fixed(crank, wm)
 revolute(wheel, at=(0, 0, 0), axis="z")
-fixed(rod, wheel)
-slider(nut, axis="z", range=(-15, 15))
+slider(nut, frame, axis="z", range=(-15, 15))
 gear_pair(wm, wheel)
-lead_screw(rod, nut)
+lead_screw(wheel, nut)
 drive(wm, range=(0, -3600))
