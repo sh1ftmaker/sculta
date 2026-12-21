@@ -134,6 +134,8 @@ pub enum CouplingKind {
         ratio: f64,
         offset: f64,
     },
+    /// Cycloidal disc rolling in its pin ring, or output pins following the disc.
+    Cycloid,
 }
 
 impl CouplingKind {
@@ -147,6 +149,7 @@ impl CouplingKind {
             Self::OneWay { .. } => "one-way",
             Self::Screw { .. } => "screw",
             Self::Linear { .. } => "couple",
+            Self::Cycloid => "cycloid",
         }
     }
 }
@@ -213,6 +216,18 @@ pub struct Settings {
     pub samples: Option<usize>,
     pub frames: Option<usize>,
     pub seconds: Option<f64>,
+    /// `gear_pair(..., torque=, material=)` for the strength screen.
+    pub gear_loads: Vec<GearLoad>,
+}
+
+/// Load and material named on a gear pair.
+#[derive(Debug, Clone)]
+pub struct GearLoad {
+    /// Coupling name.
+    pub pair: String,
+    /// Torque on the pair's first gear, N·mm.
+    pub torque: Option<f64>,
+    pub material: Option<String>,
 }
 
 #[derive(Debug, Clone, Default)]

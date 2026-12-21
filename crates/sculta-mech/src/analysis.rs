@@ -331,13 +331,21 @@ pub fn analyse(m: &Mechanism, run: &Run, settings: &Settings) -> Report {
         );
         let mut notes = Vec::new();
         let ratio = match &c.model {
+            CouplingModel::Rolling { .. } if matches!(c.kind, CouplingKind::Cycloid) => {
+                notes.extend(c.notes.iter().cloned());
+                crate::drives::cycloid::ratio_label(&c.model)
+            }
             CouplingModel::Rolling {
                 ra, rb, s, ca, cb, ..
             } => {
                 let r = ra / rb;
                 let dir = if *s > 0.0 { "opposite" } else { "same" };
                 if let (Some((ga, gb)), CouplingKind::Gear { .. }) = (&c.gears, &c.kind) {
-                    gear_notes(&mut notes, ga, gb, crate::rigid::sub(*cb, *ca).len(), mm);
+                    let x = (
+                        crate::drives::shift::extra_of(&m.bodies[c.a_body].mesh, ga).x,
+                        crate::drives::shift::extra_of(&m.bodies[c.b_body].mesh, gb).x,
+                    );
+                    gear_notes(&mut notes, ga, gb, crate::rigid::sub(*cb, *ca).len(), mm, x);
                 }
                 if let (Some((r1, r2)), CouplingKind::Belt { crossed, .. }) =
                     (c.belt_radii, &c.kind)
@@ -568,6 +576,7 @@ pub fn analyse(m: &Mechanism, run: &Run, settings: &Settings) -> Report {
     }
 
     let (springs, effort) = spring_reports(m, run, &jvals, print_gap);
+    crate::drives::report_notes(m, settings, &joints, effort.as_ref(), &mut couplings);
 
     let issues = collisions.len()
         + springs.iter().filter(|s| !s.ok).count()
@@ -979,6 +988,7 @@ fn gear_notes(
     gb: &crate::gears::GearMeta,
     d: f64,
     mm: f64,
+    x: (f64, f64),
 ) {
     let (za, zb) = (ga.z as f64, gb.z as f64);
     notes.push(format!("teeth {}:{}", ga.z, gb.z));
@@ -1002,11 +1012,7 @@ fn gear_notes(
     if m <= 0.0 {
         return;
     }
-    let ideal = if internal {
-        0.5 * m * (za - zb).abs()
-    } else {
-        0.5 * m * (za + zb)
-    };
+    let ideal = crate::drives::shift::working_cd(za, zb, m, ga.pa_deg, x.0, x.1, internal);
     let err = d - ideal;
     if err.abs() > 0.25 * m {
         notes.push(format!(
@@ -1027,21 +1033,24 @@ fn gear_notes(
     let (r1, r2) = (0.5 * m * za, 0.5 * m * zb);
     let (rb1, rb2) = (r1 * alpha.cos(), r2 * alpha.cos());
     let pb = PI * m * alpha.cos();
+    // Operating pressure angle at the actual distance (the working angle for shifted pairs).
+    let base_sum = if internal { (rb2 - rb1).abs() } else { rb1 + rb2 };
+    let alpha_w = if d > base_sum { (base_sum / d).acos() } else { alpha };
     let eps = if internal {
-        let (rp, rr, rbp, rbr) = if ga.internal {
-            (r2, r1, rb2, rb1)
+        let (rp, rr, rbp, rbr, xp, xr) = if ga.internal {
+            (r2, r1, rb2, rb1, x.1, x.0)
         } else {
-            (r1, r2, rb1, rb2)
+            (r1, r2, rb1, rb2, x.0, x.1)
         };
-        let ra_p = rp + m;
-        let ra_r = rr - m;
+        let ra_p = rp + (1.0 + xp) * m;
+        let ra_r = rr - (1.0 - xr) * m;
         ((ra_p * ra_p - rbp * rbp).max(0.0).sqrt() - (ra_r * ra_r - rbr * rbr).max(0.0).sqrt()
-            + d * alpha.sin())
+            + d * alpha_w.sin())
             / pb
     } else {
-        let (ra1, ra2) = (r1 + m, r2 + m);
+        let (ra1, ra2) = (r1 + (1.0 + x.0) * m, r2 + (1.0 + x.1) * m);
         ((ra1 * ra1 - rb1 * rb1).max(0.0).sqrt() + (ra2 * ra2 - rb2 * rb2).max(0.0).sqrt()
-            - d * alpha.sin())
+            - d * alpha_w.sin())
             / pb
     };
     notes.push(format!("contact ratio {}", fmt(eps)));
@@ -1051,13 +1060,15 @@ fn gear_notes(
         notes.push("contact ratio below 1.2: rough running".into());
     }
     let z_min = 2.0 / alpha.sin().powi(2);
-    for g in [ga, gb] {
-        if !g.internal && (g.z as f64) < z_min.floor() {
+    for (g, xg) in [(ga, x.0), (gb, x.1)] {
+        let x_min = crate::drives::shift::min_shift(g.z as f64, g.pa_deg);
+        if !g.internal && (g.z as f64) < z_min.floor() && xg < x_min - 1e-9 {
             notes.push(format!(
-                "{} teeth < {} at {}°: undercut (weaker root; the profile here is clipped, not undercut-generated)",
+                "{} teeth < {} at {}°: undercut (weaker root; the profile here is clipped, not undercut-generated); shift={} or more avoids it",
                 g.z,
                 z_min.floor(),
-                fmt(g.pa_deg)
+                fmt(g.pa_deg),
+                fmt((x_min * 100.0).ceil() / 100.0)
             ));
         }
     }

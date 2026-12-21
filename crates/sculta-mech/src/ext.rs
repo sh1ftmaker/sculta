@@ -134,6 +134,7 @@ impl Extension for MechExtension {
                         "dflat",
                         "helix",
                         "herringbone",
+                        "shift",
                     ],
                     true,
                 )?;
@@ -151,7 +152,10 @@ impl Extension for MechExtension {
                     helix_deg: num(args, 99, &["helix"], Some(0.0))?,
                     herringbone: flag(args, &["herringbone"], false)?,
                 };
-                Ok(ExtVal::Mesh(Arc::new(gears::spur(&spec, args.op_id)?)))
+                let shift = num(args, 99, &["shift"], Some(0.0))?;
+                Ok(ExtVal::Mesh(Arc::new(gears::spur_shifted(
+                    &spec, shift, args.op_id,
+                )?)))
             }
             "bevel_gear" => {
                 allow(
@@ -355,19 +359,21 @@ impl Extension for MechExtension {
                         "pressure_angle",
                         "backlash",
                         "rim",
+                        "shift",
                     ],
                     true,
                 )?;
                 let z = count(args, 0, &["z", "teeth"], None)?;
                 let m = num(args, 1, &["m", "module"], Some(1.0))?;
                 let h = num(args, 2, &["h"], Some(5.0 * m))?;
-                let mesh = gears::ring_gear(
+                let mesh = gears::ring_gear_shifted(
                     z,
                     m,
                     h,
                     num(args, 99, &["pa", "pressure_angle"], Some(20.0))?,
                     num(args, 99, &["backlash"], Some(mmu(0.1) + 0.04 * m))?,
                     num(args, 99, &["rim"], Some(2.5 * m))?,
+                    num(args, 99, &["shift"], Some(0.0))?,
                     args.op_id,
                 )?;
                 Ok(ExtVal::Mesh(Arc::new(mesh)))
@@ -479,10 +485,27 @@ impl Extension for MechExtension {
                 )?)))
             }
             "gear_cd" => {
-                allow(args, &["z1", "z2", "m", "module", "internal"], false)?;
+                allow(
+                    args,
+                    &["z1", "z2", "m", "module", "internal", "shift", "pa"],
+                    false,
+                )?;
                 let z1 = num(args, 0, &["z1"], None)?;
                 let z2 = num(args, 1, &["z2"], None)?;
                 let m = num(args, 2, &["m", "module"], Some(1.0))?;
+                if let Some(x) = args.get(99, &["shift"]) {
+                    let (x1, x2) = pair(x)
+                        .map_err(|_| "shift must be a pair (x1, x2) in modules".to_string())?;
+                    return Ok(ExtVal::Num(crate::drives::shift::working_cd(
+                        z1,
+                        z2,
+                        m,
+                        num(args, 99, &["pa"], Some(20.0))?,
+                        x1,
+                        x2,
+                        flag(args, &["internal"], false)?,
+                    )));
+                }
                 Ok(ExtVal::Num(gears::centre_distance(
                     z1,
                     z2,
@@ -1110,7 +1133,7 @@ pub(crate) fn coupling(scene: &mut Scene, kind: &str, args: &ExtArgs) -> Result<
         _ => (&["a"], &["b"]),
     };
     let extra: &[&str] = match kind {
-        "gear_pair" => &["z", "name"],
+        "gear_pair" => &["z", "name", "torque", "material"],
         "belt" => &["r", "crossed", "thickness", "show", "name"],
         "rack_pair" => &["r", "name"],
         "lead_screw" => &["lead", "name"],
@@ -1155,6 +1178,22 @@ pub(crate) fn coupling(scene: &mut Scene, kind: &str, args: &ExtArgs) -> Result<
         },
     };
     let name = string(args, 99, &["name"])?.unwrap_or_else(|| format!("{a}~{b}"));
+    if kind == "gear_pair" {
+        let torque = opt_num(args, &["torque"])?;
+        let material = args
+            .get(99, &["material"])
+            .map(|_| material_arg(args))
+            .transpose()?;
+        if torque.is_some() || material.is_some() {
+            decl::with(|d| {
+                d.settings.gear_loads.push(decl::GearLoad {
+                    pair: name.clone(),
+                    torque,
+                    material,
+                })
+            });
+        }
+    }
     decl::with(|d| {
         d.couplings.push(CouplingDecl {
             name: name.clone(),
