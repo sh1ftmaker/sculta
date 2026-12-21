@@ -82,6 +82,8 @@ pub enum MeshKind {
         rb: f64,
         alpha_n: f64,
         worm: Option<(bool, f64)>,
+        /// Crossed helical gears: helix angles of a and b (radians, from each axis).
+        helix: Option<(f64, f64)>,
     },
     /// Rack and pinion: pressure angle, pinion pitch radius and teeth.
     Rack { pa: f64, r: f64, z: f64 },
@@ -395,7 +397,7 @@ fn pin_geom(m: &Mechanism, ji: usize, given: Option<f64>) -> (f64, f64, Vec3, bo
 }
 
 /// Guide geometry of a slider: spans along the axis, cross-section centre, width.
-fn slide_geom(m: &Mechanism, ji: usize) -> JointGeom {
+fn slide_geom(m: &Mechanism, ji: usize, notes: &mut Vec<String>) -> JointGeom {
     let j = &m.joints[ji];
     let a = j.axis.normalized();
     let u = perpendicular(a);
@@ -433,8 +435,19 @@ fn slide_geom(m: &Mechanism, ji: usize) -> JointGeom {
     }
     let w = ext[1].max(ext[2]).max(1.0 / m.unit_mm);
     let centre = add(j.at, add(mul(u, cen[1]), mul(v, cen[2])));
+    // No guide alongside the slider at rest: take the slider's own length as the guide.
+    let guide = if overlap((clo[0], chi[0]), (plo[0], phi[0])).is_some() {
+        (plo[0], phi[0])
+    } else {
+        notes.push(format!(
+            "no guide found alongside slider {}: took its own length ({} mm) as the guide length",
+            j.name,
+            fmt((chi[0] - clo[0]) * m.unit_mm)
+        ));
+        (f64::NEG_INFINITY, f64::INFINITY)
+    };
     JointGeom::Slide {
-        parent: (plo[0], phi[0]),
+        parent: guide,
         child: (clo[0], chi[0]),
         centre,
         w,
@@ -473,18 +486,18 @@ fn find_override<'a>(
 }
 
 /// Apply `friction(mu=, static=)` and an element's `mu=` to a pair's coefficients.
-fn adjust(mut c: Coeffs, d: &FrictionDecl, mu: Option<f64>) -> Coeffs {
-    let ratio = if c.mu_k > 0.0 { c.mu_s / c.mu_k } else { 1.0 };
-    if let Some(k) = d.mu {
-        c.mu_k = k;
-        c.mu_s = d.mu_static.unwrap_or(k * ratio);
-    } else if let Some(s) = d.mu_static {
-        c.mu_s = s;
-    }
+fn adjust(c: Coeffs, d: &FrictionDecl, mu: Option<f64>) -> Coeffs {
+    let mut c = match (d.mu, d.mu_static) {
+        (Some(k), st) => c.with_mu(k, st),
+        (None, Some(st)) => Coeffs {
+            mu_s: st,
+            given: true,
+            ..c
+        },
+        (None, None) => c,
+    };
     if let Some(k) = mu {
-        let r = if c.mu_k > 0.0 { c.mu_s / c.mu_k } else { ratio };
-        c.mu_k = k;
-        c.mu_s = k * r;
+        c = c.with_mu(k, None);
     }
     c
 }
@@ -565,15 +578,7 @@ pub fn attach(m: &mut Mechanism, decls: &Decls) -> Result<(), String> {
                         linear: false,
                         bore_mm,
                     }) if ov.and_then(|o| o.mu).is_none() => {
-                        let rm = table::rolling("ball");
-                        c = Coeffs {
-                            pair: format!("{label} bearing"),
-                            mu_s: rm.mu,
-                            mu_k: rm.mu,
-                            lubricated: true,
-                            source: rm.source,
-                            stand_in: None,
-                        };
+                        c = table::rolling(label, false);
                         r = 0.5 * bore_mm / mm;
                         bearing = Some(format!("{label} bearing"));
                     }
@@ -592,10 +597,17 @@ pub fn attach(m: &mut Mechanism, decls: &Decls) -> Result<(), String> {
                         }
                     }
                 }
+                // Thrust on an annular face from the pin out to twice its radius [J], or the
+                // bearing's bore.
+                let thrust = if bearing.is_some() {
+                    r
+                } else {
+                    table::thrust_radius(r, 2.0 * r)
+                };
                 JointGeom::Pin {
                     r,
                     len,
-                    thrust: 1.5 * r,
+                    thrust,
                     centre,
                 }
             }
@@ -607,19 +619,11 @@ pub fn attach(m: &mut Mechanism, decls: &Decls) -> Result<(), String> {
                 }) = runs.get(ji).copied().flatten()
                 {
                     if ov.and_then(|o| o.mu).is_none() {
-                        let rm = table::rolling("linear");
-                        c = Coeffs {
-                            pair: format!("{label} bearing"),
-                            mu_s: rm.mu,
-                            mu_k: rm.mu,
-                            lubricated: true,
-                            source: rm.source,
-                            stand_in: None,
-                        };
+                        c = table::rolling(label, true);
                         bearing = Some(format!("{label} bearing"));
                     }
                 }
-                slide_geom(m, ji)
+                slide_geom(m, ji, &mut jn)
             }
             JointKind::Ball => {
                 let r = given.or_else(|| ball_radius(m, ji)).unwrap_or_else(|| {
@@ -753,9 +757,8 @@ fn coupling_kind(m: &Mechanism, ci: usize, notes: &mut Vec<String>) -> MeshKind 
             };
             let ex = crate::drives::shift::extra_of(ma, &ga);
             let helix = ex.helix_deg.to_radians();
-            let pa_n = ga.pa_deg.to_radians();
-            // The tags carry the normal pressure angle for helical gears.
-            let pa = (pa_n.tan() / helix.cos().max(0.2)).atan();
+            // Gear tags carry the transverse module and pressure angle.
+            let pa = ga.pa_deg.to_radians();
             let _ = n;
             MeshKind::Spur {
                 pa,
@@ -779,6 +782,7 @@ fn coupling_kind(m: &Mechanism, ci: usize, notes: &mut Vec<String>) -> MeshKind 
                     rb,
                     alpha_n,
                     worm: Some((a_is_worm, gamma)),
+                    helix: None,
                 };
             }
             if let (Some(x), Some(y)) = (ba, bb) {
@@ -793,12 +797,14 @@ fn coupling_kind(m: &Mechanism, ci: usize, notes: &mut Vec<String>) -> MeshKind 
             let tb = crate::gears::gear_tags(mb, *eb).first().map(|t| t.0);
             if let (Some(x), Some(y)) = (ta, tb) {
                 let hx = crate::drives::shift::extra_of(ma, &x).helix_deg;
+                let hy = crate::drives::shift::extra_of(mb, &y).helix_deg;
                 let (_, pan) = crate::drives::helical::normal(x.m, x.pa_deg, hx);
                 return MeshKind::Skew {
                     ra: 0.5 * x.m * x.z as f64,
                     rb: 0.5 * y.m * y.z as f64,
                     alpha_n: pan.to_radians(),
                     worm: None,
+                    helix: Some((hx.abs().to_radians(), hy.abs().to_radians())),
                 };
             }
             if z.is_some() {

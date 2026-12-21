@@ -207,8 +207,11 @@ pub(crate) struct Prep {
     slots: Vec<(usize, usize, Vec3)>,
     /// Drive push points (current pose): body on the moved side, the other side, point,
     /// velocity of the point per unit of the drive's variable.
-    pushes: Vec<Option<(usize, Option<usize>, Vec3, Vec3)>>,
+    pushes: Vec<Option<Push>>,
 }
+
+/// Body on the moved side, the other side, point, velocity per unit of the drive's variable.
+type Push = (usize, Option<usize>, Vec3, Vec3);
 
 fn rows_of(kind: &JointKind) -> usize {
     match kind {
@@ -227,9 +230,9 @@ fn jacobi(mut a: Vec<Vec<f64>>) -> (Vec<f64>, Vec<Vec<f64>>) {
     }
     for _ in 0..100 {
         let mut off = 0.0;
-        for i in 0..n {
-            for j in i + 1..n {
-                off += a[i][j] * a[i][j];
+        for (i, row) in a.iter().enumerate() {
+            for x in &row[i + 1..] {
+                off += x * x;
             }
         }
         if off < 1e-30 {
@@ -245,10 +248,10 @@ fn jacobi(mut a: Vec<Vec<f64>>) -> (Vec<f64>, Vec<Vec<f64>>) {
                 let t = if theta == 0.0 { 1.0 } else { t };
                 let c = 1.0 / (t * t + 1.0).sqrt();
                 let s = t * c;
-                for k in 0..n {
-                    let (akp, akq) = (a[k][p], a[k][q]);
-                    a[k][p] = c * akp - s * akq;
-                    a[k][q] = s * akp + c * akq;
+                for row in a.iter_mut() {
+                    let (akp, akq) = (row[p], row[q]);
+                    row[p] = c * akp - s * akq;
+                    row[q] = s * akp + c * akq;
                 }
                 for k in 0..n {
                     let (apk, aqk) = (a[p][k], a[q][k]);
@@ -546,10 +549,7 @@ impl Prep {
         let mut side = vec![false; nb];
         if j.tree {
             let scale = m.length_scale.max(1e-12);
-            for vi in 0..m.nvar {
-                if m.var_joint[vi] != jf.joint {
-                    continue;
-                }
+            for (vi, _) in m.var_joint.iter().enumerate().filter(|v| *v.1 == jf.joint) {
                 for (b, s) in side.iter_mut().enumerate() {
                     if p.moved(b, vi, scale) {
                         *s = true;
@@ -842,6 +842,37 @@ fn dot(a: &[f64], b: &[f64]) -> f64 {
     a.iter().zip(b).map(|(x, y)| x * y).sum()
 }
 
+/// Which coefficient a solve uses (data file section 1).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Mu {
+    /// Running: μk.
+    Kinetic,
+    /// From rest (breakaway, holding, jamming): max(μs, μk).
+    Break,
+    /// Worst case: the top of the band.
+    Worst,
+}
+
+impl Mu {
+    fn of(self, c: &table::Coeffs) -> f64 {
+        match self {
+            Mu::Kinetic => c.mu_k,
+            Mu::Break => c.mu_break(),
+            Mu::Worst => c.mu_worst(),
+        }
+    }
+}
+
+/// Normal load on a bearing of length `len_mm` from a side force `f` (N, square to the axis)
+/// and a tilting moment `mo` (N·mm, square to the axis), taken at its two ends: with the
+/// moment small both ends push the same way and carry |F|; past F·L/2 they push opposite ways
+/// and carry 2|M|/L (data file 6.7, PBC-Schroeder).
+fn two_contact(a: Vec3, f: Vec3, mo: Vec3, len_mm: f64) -> f64 {
+    let m = mul(a.cross(mo), 1.0 / len_mm.max(1e-9));
+    let h = mul(f, 0.5);
+    add(h, m).len() + sub(h, m).len()
+}
+
 /// Result of one friction solve at a pose.
 #[derive(Debug, Clone)]
 pub struct Solved {
@@ -934,7 +965,7 @@ impl Prep {
 
     /// Solve for the efforts with friction, moving along `tau` (per unit of path parameter).
     /// `stat`: static coefficients (holding check).
-    pub(crate) fn solve(&self, m: &Mechanism, fr: &Friction, tau: &[f64], stat: bool) -> Solved {
+    pub(crate) fn solve(&self, m: &Mechanism, fr: &Friction, tau: &[f64], which: Mu) -> Solved {
         let nvar = m.nvar;
         let mm = m.unit_mm;
         let elems = elements(fr);
@@ -953,10 +984,11 @@ impl Prep {
             .fold(0.0f64, f64::max);
         let eps_a = 1e-7 * tscale.max(1e-12);
         let eps_l = eps_a * m.length_scale;
-        let mu_of = |c: &table::Coeffs| if stat { c.mu_s } else { c.mu_k };
+        let mu_of = |c: &table::Coeffs| which.of(c);
         let mut wr: Vec<Wrench> = Vec::new();
         let mut states = vec![ElemState::default(); elems.len()];
         let mut last_eff: Option<Vec<f64>> = None;
+        let mut last_fr: Vec<f64> = Vec::new();
         let mut steps: Vec<f64> = Vec::new();
         let mut jam = None;
         let scale = (self.grad_v.iter().map(|g| g.abs()).fold(0.0, f64::max)
@@ -966,21 +998,23 @@ impl Prep {
         for it in 0..MAX_IT {
             let mut qf = vec![0.0; nvar];
             let mut nwr: Vec<Wrench> = Vec::new();
-            // Drive push points.
+            // Drive push points, from the current efforts; the reactions see them with the
+            // contact and friction wrenches of the last pass.
+            let mut wr_now = wr.clone();
             for (di, push) in self.pushes.iter().enumerate() {
                 if let Some((body, other, at, vel)) = push {
                     let e = -lam[self.drive_row[di]];
                     let v2 = vel.dot(*vel);
                     if v2 > 1e-300 {
                         let f = mul(*vel, e / (v2 * mm));
-                        nwr.push(Wrench {
+                        wr_now.push(Wrench {
                             body: *body,
                             at: *at,
                             f,
                             m: v(0.0, 0.0, 0.0),
                         });
                         if let Some(o) = other {
-                            nwr.push(Wrench {
+                            wr_now.push(Wrench {
                                 body: *o,
                                 at: *at,
                                 f: mul(f, -1.0),
@@ -1000,13 +1034,15 @@ impl Prep {
                         let jf = &fr.joints[fi];
                         let j = &m.joints[jf.joint];
                         let mu = mu_of(&jf.c);
-                        let (f, mo) = self.reaction(m, jp, &lam, &wr);
+                        let (f, mo) = self.reaction(m, jp, &lam, &wr_now);
                         let a = jp.axis;
                         let f_ax = f.dot(a);
-                        let f_r = sub(f, mul(a, f_ax)).len();
+                        let f_perp = sub(f, mul(a, f_ax));
                         let m_ax = mo.dot(a);
-                        let m_t = sub(mo, mul(a, m_ax)).len();
+                        let m_perp = sub(mo, mul(a, m_ax));
+                        let m_t = m_perp.len();
                         let len_mm = jp.len * mm;
+                        let side = two_contact(a, f_perp, m_perp, len_mm);
                         let child = Some(j.child);
                         let mut push_rot = |torque: f64, ax: Vec3, st: &mut ElemState| {
                             let g: Vec<f64> = jp.om.iter().map(|o| o.dot(ax)).collect();
@@ -1032,8 +1068,14 @@ impl Prep {
                         };
                         match &jf.geom {
                             JointGeom::Pin { r, thrust, .. } => {
-                                let rmm = r * mm;
-                                let radial = f_r + 2.0 * m_t / len_mm;
+                                // A run-in printed pin rubs at (4/π) μ F r; a bearing at μ F r.
+                                let k = if jf.bearing.is_some() {
+                                    1.0
+                                } else {
+                                    table::PIN_FACTOR
+                                };
+                                let rmm = k * r * mm;
+                                let radial = side;
                                 if matches!(j.kind, JointKind::Cylindrical) {
                                     let t = mu * rmm * radial;
                                     push_rot(t, a, &mut st);
@@ -1056,7 +1098,8 @@ impl Prep {
                             }
                             JointGeom::Slide { w, .. } => {
                                 let wmm = w * mm;
-                                let fs = mu * (f_r + 2.0 * m_t / len_mm + m_ax.abs() / (0.5 * wmm));
+                                let load = side + m_ax.abs() / (0.5 * wmm);
+                                let fs = mu * load;
                                 let g: Vec<f64> = jp.vel.iter().map(|x| x.dot(a)).collect();
                                 let s = sgn(rate(&g), eps_l);
                                 for i in 0..nvar {
@@ -1077,7 +1120,7 @@ impl Prep {
                                         m: v(0.0, 0.0, 0.0),
                                     });
                                 }
-                                st.normal = f_r + 2.0 * m_t / len_mm + m_ax.abs() / (0.5 * wmm);
+                                st.normal = load;
                                 st.friction = fs;
                                 // Lever arm of the push about the guide's line.
                                 let arm = if f_ax.abs() > 1e-12 {
@@ -1161,10 +1204,26 @@ impl Prep {
                 None => f64::INFINITY,
             };
             let mag = eff.iter().map(|e| e.abs()).fold(0.0, f64::max);
+            // The friction forces must have settled too (they lag the efforts by a pass).
+            let fr_now: Vec<f64> = states.iter().map(|s| s.friction).collect();
+            let fmag = fr_now.iter().map(|x| x.abs()).fold(0.0, f64::max);
+            let fchange = last_fr
+                .iter()
+                .zip(&fr_now)
+                .map(|(a, b)| (a - b).abs())
+                .fold(
+                    if last_fr.is_empty() {
+                        f64::INFINITY
+                    } else {
+                        0.0
+                    },
+                    f64::max,
+                );
             lam = nl;
             wr = nwr;
             last_eff = Some(eff);
-            if it > 1 && change <= 1e-9 * (mag + scale) {
+            last_fr = fr_now;
+            if it > 1 && change <= 1e-9 * (mag + scale) && fchange <= 1e-8 * (fmag + 1e-12) {
                 break;
             }
             steps.push(change);
@@ -1192,7 +1251,10 @@ impl Prep {
         }
     }
 
-    #[allow(clippy::too_many_arguments)]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "one mesh's share of a friction pass"
+    )]
     fn coupling_friction(
         &self,
         m: &Mechanism,
@@ -1230,9 +1292,12 @@ impl Prep {
         };
         match &cf.kind {
             MeshKind::Spur {
-                helix, internal, z, ..
+                helix,
+                internal,
+                z,
+                pa,
             } => {
-                let eta = table::spur_efficiency(mu, z.0, z.1, *internal, *helix);
+                let eta = table::spur_efficiency(mu, z.0, z.1, *internal, *helix, *pa);
                 loss(eta, qf, st);
                 let ft = lc.abs() / mm;
                 let sep = ft * cp.tan_pa;
@@ -1249,8 +1314,8 @@ impl Prep {
                 st.normal = ft;
                 st.friction = (1.0 - eta) * ft;
             }
-            MeshKind::Bevel { delta, z, .. } => {
-                let eta = table::bevel_efficiency(mu, z.0, z.1, delta.0, delta.1);
+            MeshKind::Bevel { delta, z, pa } => {
+                let eta = table::bevel_efficiency(mu, z.0, z.1, delta.0, delta.1, *pa);
                 loss(eta, qf, st);
                 let CouplingModel::Crossed { kb, .. } = &c.model else {
                     return;
@@ -1272,8 +1337,8 @@ impl Prep {
                 st.normal = ft.abs();
                 st.friction = (1.0 - eta) * ft.abs();
             }
-            MeshKind::Rack { z, .. } => {
-                let eta = table::spur_efficiency(mu, *z, f64::INFINITY, false, 0.0);
+            MeshKind::Rack { z, pa, .. } => {
+                let eta = table::spur_efficiency(mu, *z, f64::INFINITY, false, 0.0, *pa);
                 loss(eta, qf, st);
                 let ft = -lc / mm;
                 let fr = add(mul(cp.s_hat, ft), mul(cp.dh, ft.abs() * cp.tan_pa));
@@ -1492,9 +1557,27 @@ pub struct PoseResult {
     pub e: Vec<f64>,
     pub elems: Vec<ElemState>,
     pub jam: Option<Elem>,
-    /// Holding check per drive: (direction the loads push along +q, effort along +q with static
-    /// friction moving that way, jammed = cannot be back-driven).
-    pub hold: Vec<Option<(f64, f64, bool)>>,
+    /// Starting from rest here (max(μs, μk)): efforts, and the jam if it cannot start.
+    pub e_break: Vec<f64>,
+    pub jam_break: Option<(Elem, ElemState)>,
+    /// With the top of the μ band: the jam if it would not move.
+    pub jam_worst: Option<(Elem, ElemState)>,
+    /// Holding check per drive with the drive released.
+    pub hold: Vec<Option<Hold>>,
+}
+
+/// Whether the loads back-drive the mechanism with its drive released.
+#[derive(Debug, Clone, Copy)]
+pub struct Hold {
+    /// Direction the loads push along +q.
+    pub back: f64,
+    /// From rest (max(μs, μk)): effort along +q to move it that way; jammed = it cannot be
+    /// driven back at all.
+    pub e: f64,
+    pub jammed: bool,
+    /// Once moving (μk): the same.
+    pub e_moving: f64,
+    pub jammed_moving: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -1511,11 +1594,18 @@ fn user(m: &Mechanism, drive: usize, g: f64) -> f64 {
     }
 }
 
+fn jam_state(sol: &Solved, elems: &[Elem]) -> Option<(Elem, ElemState)> {
+    let e = sol.jam?;
+    let i = elems.iter().position(|x| *x == e)?;
+    Some((e, sol.elems[i]))
+}
+
 /// Friction over every pose of a run.
 pub fn run(m: &Mechanism, run: &Run) -> Option<RunResult> {
     let fr = m.friction.as_ref()?;
     let n = run.frames.len();
     let nd = m.drives.len();
+    let elems = elements(fr);
     let mut poses = Vec::new();
     for k in 0..n {
         let Some(refs) = run.refs.get(k) else {
@@ -1542,12 +1632,16 @@ pub fn run(m: &Mechanism, run: &Run) -> Option<RunResult> {
             .map(|d| user(m, d, -l0[prep.drive_row[d]]))
             .collect();
         let tau = prep.tangent(&xdot);
-        let sol = prep.solve(m, fr, &tau, false);
+        let sol = prep.solve(m, fr, &tau, Mu::Kinetic);
+        let brk = prep.solve(m, fr, &tau, Mu::Break);
+        let worst = prep.solve(m, fr, &tau, Mu::Worst);
         let e: Vec<f64> = (0..nd).map(|d| user(m, d, sol.effort[d])).collect();
+        let e_break: Vec<f64> = (0..nd).map(|d| user(m, d, brk.effort[d])).collect();
+        let big = 1.0 + prep.grad_v.iter().map(|x| x.abs()).fold(0.0, f64::max);
         let mut hold = Vec::new();
         for d in 0..nd {
             let g0 = -l0[prep.drive_row[d]];
-            if g0.abs() < 1e-12 * (1.0 + prep.grad_v.iter().map(|x| x.abs()).fold(0.0, f64::max)) {
+            if g0.abs() < 1e-12 * big {
                 hold.push(None);
                 continue;
             }
@@ -1555,21 +1649,28 @@ pub fn run(m: &Mechanism, run: &Run) -> Option<RunResult> {
             let mut xd = vec![0.0; nd];
             xd[d] = back;
             let tb = prep.tangent(&xd);
-            let sb = prep.solve(m, fr, &tb, true);
-            hold.push(Some((back, user(m, d, sb.effort[d]), sb.jam.is_some())));
+            let sb = prep.solve(m, fr, &tb, Mu::Break);
+            let sk = prep.solve(m, fr, &tb, Mu::Kinetic);
+            hold.push(Some(Hold {
+                back,
+                e: user(m, d, sb.effort[d]),
+                jammed: sb.jam.is_some(),
+                e_moving: user(m, d, sk.effort[d]),
+                jammed_moving: sk.jam.is_some(),
+            }));
         }
         poses.push(PoseResult {
             s: f.s,
             xdot,
             e0,
             e,
-            elems: sol.elems,
+            elems: sol.elems.clone(),
             jam: sol.jam,
+            e_break,
+            jam_break: jam_state(&brk, &elems),
+            jam_worst: jam_state(&worst, &elems),
             hold,
         });
     }
-    Some(RunResult {
-        elems: elements(fr),
-        poses,
-    })
+    Some(RunResult { elems, poses })
 }
