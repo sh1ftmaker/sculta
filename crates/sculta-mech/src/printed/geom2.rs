@@ -585,3 +585,36 @@ pub fn place(mesh: &PolyMesh, info: &Info) -> Result<Placed, String> {
     }
     Ok(Placed { c, th, dz })
 }
+
+/// A flexure web in the plane: its middle, the direction from the carrier toward the part it
+/// carries, its length and thickness.
+#[derive(Debug, Clone, Copy)]
+pub struct Web {
+    pub pivot: P2,
+    pub e_w: P2,
+    pub l: f64,
+    pub t: f64,
+}
+
+/// The pocket a part on a flexure web needs in its carrier: everything the outline sweeps
+/// turning about the web's middle from 2° the other way to `swing` (signed, radians), plus the
+/// web, grown by `gap` and cut off square at the web's root (where the carrier holds it).
+pub fn swing_pocket(outline: &[P2], web: Web, gap: f64, swing: f64) -> Vec<P2> {
+    let back = -2f64.to_radians() * swing.signum();
+    let steps = (swing.abs().to_degrees().ceil() as usize + 2).max(4);
+    let mut pts: Vec<P2> = Vec::new();
+    for i in 0..=steps {
+        let a = back + (swing - back) * i as f64 / steps as f64;
+        pts.extend(outline.iter().map(|q| p_rot(*q, web.pivot, a)));
+    }
+    let n_w = p_perp(web.e_w);
+    let wt = 0.5 * web.t;
+    for (a, b) in [(-0.5, wt), (-0.5, -wt), (0.5, wt), (0.5, -wt)] {
+        pts.push(p_add(
+            web.pivot,
+            p_add(p_mul(web.e_w, a * web.l), p_mul(n_w, b)),
+        ));
+    }
+    let anchor = p_sub(web.pivot, p_mul(web.e_w, 0.5 * web.l));
+    clip(&grow_convex(&hull(&pts), gap), anchor, web.e_w)
+}

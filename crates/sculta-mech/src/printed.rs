@@ -6,6 +6,7 @@
 //! was moved or turned.
 
 pub mod click;
+pub mod detent;
 pub mod geom2;
 pub mod ratchet;
 pub mod snap;
@@ -18,10 +19,18 @@ use click::{fmt, ClickModel};
 use geom2::{any_info, find_info, p_len, p_sub, Info};
 use sculta_core::Scene;
 use sculta_lang::ext::{ExtArgs, ExtVal};
+use std::f64::consts::PI;
 use std::sync::Arc;
 
 /// Function names this module adds to `Sculta-Pipe`.
-pub const NAMES: &[&str] = &["ratchet_wheel", "pawl", "snap_hook", "click"];
+pub const NAMES: &[&str] = &[
+    "ratchet_wheel",
+    "pawl",
+    "snap_hook",
+    "detent",
+    "detent_arm",
+    "click",
+];
 
 /// Lines for `sculta-mech spec`.
 pub const SPEC: &str = r#"PRINTED PARTS (print flat on the bed, z = 0 up; everything that flexes bends in XY; gap = print-in-place clearance)
@@ -38,6 +47,11 @@ pub const SPEC: &str = r#"PRINTED PARTS (print flat on the bed, z = 0 up; everyt
                                           t thick in Y, w tall), catch `undercut` proud on +Y (-Y with flip);
                                           the part is the head, click() adds the beam as its flexure web;
                                           side="slot": the room it flexes in, to cut from a plate around it
+  detent(n, r, h, depth=1.2mm, flank=45, flat=, chamfer=0, bore=0, hex=0, gap=0.3mm, side="wheel"|"seat")
+                                          wheel with n V notches (flank = degrees off radial); side="seat" as above
+  detent_arm(wheel, angle=0, arm=, l=6mm, t=0.8mm, width=2.4mm, gap=0.3mm, material="petg", side="arm"|"pocket")
+                                          arm built in place with its nose in the notch nearest `angle` (deg) and
+                                          a flexure web at its far end; side="pocket": the cut its carrier needs
   click(follower, carrier, driver, name=)  the follower (pawl, snap hook, detent arm) bends on its flexure
                                           (declared from the part's data) only as far as the driver pushes it;
                                           reports lift, spring strain, forces and part checks
@@ -60,6 +74,8 @@ fn call(scene: &mut Scene, name: &str, args: &ExtArgs) -> Option<Result<ExtVal, 
         "ratchet_wheel" => ratchet_wheel(args, mm, mmu),
         "pawl" => pawl(args, mm, mmu),
         "snap_hook" => snap_hook(args, mm, mmu),
+        "detent" => detent_wheel(args, mm, mmu),
+        "detent_arm" => detent_arm(args, mm, mmu),
         "click" => click_decl(scene, args),
         _ => Err(format!("unknown printed-part function '{name}'")),
     })
@@ -193,6 +209,71 @@ fn snap_hook(args: &ExtArgs, mm: f64, mmu: impl Fn(f64) -> f64) -> Result<ExtVal
     Ok(ExtVal::Mesh(Arc::new(mesh)))
 }
 
+fn detent_wheel(args: &ExtArgs, mm: f64, mmu: impl Fn(f64) -> f64) -> Result<ExtVal, String> {
+    allow(
+        args,
+        &[
+            "n", "r", "h", "depth", "flank", "flat", "chamfer", "bore", "hex", "gap", "side",
+        ],
+        true,
+    )?;
+    let gap = num(args, 99, &["gap"], Some(mmu(0.3)))?;
+    let w = detent::Notches {
+        n: count(args, 0, &["n"], None)?,
+        r: num(args, 1, &["r"], None)?,
+        h: num(args, 2, &["h"], None)?,
+        depth: num(args, 99, &["depth"], Some(mmu(1.2)))?,
+        flank: num(args, 99, &["flank"], Some(45.0))?.to_radians(),
+        flat: num(args, 99, &["flat"], Some(mmu(0.8) + 2.0 * gap))?,
+        chamfer: num(args, 99, &["chamfer"], Some(0.0))?,
+    };
+    w.check(mm)?;
+    let mesh = match side_of(args, &["wheel", "seat"])?.as_str() {
+        "seat" => ratchet::seat_cut(w.r, w.h, w.chamfer, gap, args.op_id)?,
+        _ => w.mesh(
+            num(args, 99, &["bore"], Some(0.0))?,
+            num(args, 99, &["hex"], Some(0.0))?,
+            args.op_id,
+        )?,
+    };
+    Ok(ExtVal::Mesh(Arc::new(mesh)))
+}
+
+fn detent_arm(args: &ExtArgs, mm: f64, mmu: impl Fn(f64) -> f64) -> Result<ExtVal, String> {
+    allow(
+        args,
+        &[
+            "wheel", "angle", "arm", "l", "t", "width", "gap", "material", "side",
+        ],
+        false,
+    )?;
+    let wm = args
+        .get(0, &["wheel"])
+        .and_then(ExtVal::as_mesh)
+        .ok_or("detent_arm needs the detent wheel part first: detent_arm(wheel, angle=...)")?;
+    let (w, c, th, z0) = detent::find_wheel(wm)?;
+    let spec = detent::ArmSpec {
+        angle: num(args, 1, &["angle"], Some(0.0))?.to_radians(),
+        arm: num(args, 99, &["arm"], Some((0.8 * w.r).max(mmu(10.0))))?,
+        gap: num(args, 99, &["gap"], Some(mmu(0.3)))?,
+        l: num(args, 99, &["l"], Some(mmu(6.0)))?,
+        t: num(args, 99, &["t"], Some(mmu(0.8)))?,
+        width: num(args, 99, &["width"], Some(mmu(2.4)))?,
+        material: material(args)?,
+    };
+    if spec.t * mm < 0.4 {
+        return Err(format!(
+            "t = {} mm is thinner than one 0.4 mm extrusion; use t >= 0.8 mm",
+            fmt(spec.t * mm)
+        ));
+    }
+    let arm = detent::layout(&w, c, th, z0, &spec)?;
+    let pocket = side_of(args, &["arm", "pocket"])? == "pocket";
+    Ok(ExtVal::Mesh(Arc::new(detent::arm_mesh(
+        &arm, &spec, pocket, args.op_id,
+    )?)))
+}
+
 /// Design data with a flexure: (kind, data).
 fn flex_info(mesh: &sculta_core::PolyMesh) -> Option<Info> {
     let i = any_info(mesh)?;
@@ -285,7 +366,12 @@ pub fn notes(m: &Mechanism, k: &ClickModel) -> Vec<String> {
         return out;
     }
     out.extend(spring_notes(m, k));
-    if let (Some(p), Some(_)) = (find_info(fol, "pawl"), find_info(drv, "ratchet")) {
+    if let (Some(_), Some(wi)) = (find_info(fol, "detent_arm"), find_info(drv, "detent")) {
+        match detent::Notches::from_info(&wi) {
+            Ok(w) => out.extend(detent_notes(m, k, &w)),
+            Err(e) => out.push(format!("ERROR {e}")),
+        }
+    } else if let (Some(p), Some(_)) = (find_info(fol, "pawl"), find_info(drv, "ratchet")) {
         match ratchet::find_wheel(drv) {
             Ok((w, ..)) => out.extend(ratchet_notes(m, k, &p, &w)),
             Err(e) => out.push(format!("ERROR {e}")),
@@ -466,6 +552,50 @@ pub fn pushes(m: &Mechanism, k: &ClickModel) -> Option<(f64, f64)> {
     }
     let scale = if k.turn { 1.0 } else { 1.0 / m.unit_mm };
     Some((fwd * scale, back * scale))
+}
+
+/// Detent: positions, free play, and the torque to turn it out of a position each way.
+fn detent_notes(m: &Mechanism, k: &ClickModel, w: &detent::Notches) -> Vec<String> {
+    let mut out = vec![format!(
+        "detent: {} positions {}° apart, notches {} mm deep with {}° flanks",
+        w.n,
+        fmt(w.pitch().to_degrees()),
+        fmt(w.depth * m.unit_mm),
+        fmt(w.flank.to_degrees())
+    )];
+    // Free play: how far the wheel turns from a position before the arm moves.
+    let n = k.lift.ys.len();
+    let rest = |i: usize| k.lift.ys[i] <= 1e-9;
+    let fwd = (0..n).take_while(|&i| rest(i)).count();
+    let back = (0..n).take_while(|&i| rest((n - i) % n)).count();
+    let step = k.lift.span / n as f64;
+    out.push(format!(
+        "free play about +{:.1}° / -{:.1}° before the arm bears (the print gap)",
+        (fwd.saturating_sub(1)) as f64 * step.to_degrees(),
+        back.saturating_sub(1) as f64 * step.to_degrees()
+    ));
+    if let Some((f, b)) = pushes(m, k) {
+        let beta = 0.5 * PI - w.flank;
+        let mu = 0.3;
+        let factor = (beta.tan() + mu) / (beta.tan() * (1.0 - mu * beta.tan()).max(1e-9));
+        out.push(format!(
+            "holding torque: it slips to the next position at about {} N·mm one way and {} N·mm the other (spring only); about {} and {} N·mm with μ {} on the flanks",
+            fmt(f),
+            fmt(b),
+            fmt(f * factor),
+            fmt(b * factor),
+            fmt(mu)
+        ));
+        if 1.0 - mu * beta.tan() <= 0.0 {
+            out.push(format!(
+                "ERROR {}° flanks lock with friction (μ {}): the arm cannot climb out; use flank >= {}°",
+                fmt(w.flank.to_degrees()),
+                fmt(mu),
+                fmt((0.5 * PI - (1.0 / mu).atan()).to_degrees().ceil())
+            ));
+        }
+    }
+    out
 }
 
 fn ratchet_notes(m: &Mechanism, k: &ClickModel, p: &Info, w: &ratchet::Wheel) -> Vec<String> {

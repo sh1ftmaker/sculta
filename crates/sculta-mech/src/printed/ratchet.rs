@@ -11,8 +11,8 @@
 //! spring that drops it back into each gap.
 
 use super::geom2::{
-    arc, ccw, circle, clip, encode, grow_convex, hull, line_hit, locate, p_add, p_dot, p_len,
-    p_mul, p_perp, p_rot, p_sub, p_unit, polar, tidy, Info, P2,
+    arc, ccw, circle, encode, line_hit, locate, p_add, p_dot, p_len, p_mul, p_perp, p_rot, p_sub,
+    p_unit, polar, swing_pocket, tidy, Info, Web, P2,
 };
 use sculta_core::boolean::{boolean_op, BoolOp};
 use sculta_core::curves::make_extrude_2d_with_holes;
@@ -169,7 +169,12 @@ fn fmt(x: f64) -> String {
 /// The 45° double-cone envelope a chamfered wheel turns in, grown by `gap` (a seat to cut from
 /// a housing so the wheel is held captive: it prints in place and cannot fall out).
 pub fn seat(w: &Wheel, gap: f64, op_id: u32) -> Result<PolyMesh, String> {
-    let (c, g, h, r) = (w.chamfer, gap, w.h, w.r);
+    seat_cut(w.r, w.h, w.chamfer, gap, op_id)
+}
+
+/// The seat for any wheel of tip radius `r`, height `h` and 45° chamfer `c` on the bed.
+pub fn seat_cut(r: f64, h: f64, c: f64, gap: f64, op_id: u32) -> Result<PolyMesh, String> {
+    let g = gap;
     if c <= 0.0 {
         let prof = [(0.0, -h), (r + g, -h), (r + g, 2.0 * h), (0.0, 2.0 * h)];
         return make_revolve(&circumscribe(&prof), SEGS, op_id);
@@ -199,8 +204,18 @@ fn circumscribe(prof: &[P2]) -> Vec<P2> {
 
 /// The wheel on the bed, tooth 0's locking face on +X. `bore` is a radius; `hex` an across-flats
 /// socket (both 0 for none).
-pub fn wheel(w: &Wheel, bore: f64, hex: f64, op_id: u32) -> Result<PolyMesh, String> {
-    let prof = w.profile();
+/// A toothed or notched outline `prof` (tip radius `r`, tooth `depth`) extruded on the bed to
+/// `h`, with a bore (radius) or hex socket (across flats) and an optional 45° chamfer `c`.
+pub fn hub(
+    prof: &[P2],
+    r: f64,
+    depth: f64,
+    h: f64,
+    c: f64,
+    (bore, hex): (f64, f64),
+    op_id: u32,
+) -> Result<PolyMesh, String> {
+    let rr = r - depth;
     let mut holes = Vec::new();
     if hex > 0.0 {
         let rc = 0.5 * hex / (PI / 6.0).cos();
@@ -217,22 +232,21 @@ pub fn wheel(w: &Wheel, bore: f64, hex: f64, op_id: u32) -> Result<PolyMesh, Str
     } else {
         bore
     };
-    if hole_r > 0.0 && hole_r > w.rr - 0.5 * (w.r - w.rr) - 1e-9 {
+    if hole_r > 0.0 && hole_r > rr - 0.5 * (r - rr) - 1e-9 {
         return Err(format!(
             "the {} hole leaves no wall under the teeth (root radius {})",
             if hex > 0.0 { "hex" } else { "bore" },
-            fmt(w.rr)
+            fmt(rr)
         ));
     }
     let mut m = if holes.is_empty() {
-        make_extrude_2d(&prof, 0.0, w.h, op_id)?
+        make_extrude_2d(prof, 0.0, h, op_id)?
     } else {
-        make_extrude_2d_with_holes(&prof, &holes, 0.0, w.h, op_id)?
+        make_extrude_2d_with_holes(prof, &holes, 0.0, h, op_id)?
     };
-    if w.chamfer > 0.0 {
-        let (c, h, r) = (w.chamfer, w.h, w.r);
+    if c > 0.0 {
         let k = 0.5 * h;
-        let d = 0.5 * (w.r - w.rr).min(c) + 1e-3 * r;
+        let d = 0.5 * (r - rr).min(c) + 1e-3 * r;
         let prof = [
             (0.0, -k),
             (r - c - k, -k),
@@ -249,6 +263,19 @@ pub fn wheel(w: &Wheel, bore: f64, hex: f64, op_id: u32) -> Result<PolyMesh, Str
         let env = make_revolve(&prof, SEGS, op_id)?;
         m = boolean_op(&m, &env, BoolOp::Intersect, None, op_id)?;
     }
+    Ok(m)
+}
+
+pub fn wheel(w: &Wheel, bore: f64, hex: f64, op_id: u32) -> Result<PolyMesh, String> {
+    let mut m = hub(
+        &w.profile(),
+        w.r,
+        w.r - w.rr,
+        w.h,
+        w.chamfer,
+        (bore, hex),
+        op_id,
+    )?;
     let (a, b, n) = w.face0();
     super::geom2::tag_ref(&mut m, a, b, n, REF);
     m.tag_all_faces(&w.tag());
@@ -408,19 +435,17 @@ pub fn layout(w: &Wheel, c: P2, th: f64, z0: f64, s: &PawlSpec) -> Result<Pawl, 
             -1.0
         }
     };
-    let mut pts: Vec<P2> = Vec::new();
-    let steps = (lift_max.to_degrees().ceil() as usize + 2).max(4);
-    for i in 0..=steps {
-        let ang = -2f64.to_radians() + (lift_max + 2f64.to_radians()) * i as f64 / steps as f64;
-        pts.extend(outline.iter().map(|q| p_rot(*q, pivot, out_sign * ang)));
-    }
-    let wt = 0.5 * s.t;
-    for (a, b) in [(-0.5, wt), (-0.5, -wt), (0.5, wt), (0.5, -wt)] {
-        pts.push(p_add(pivot, p_add(p_mul(e_w, a * s.l), p_mul(n_w, b))));
-    }
-    let mut pocket = grow_convex(&hull(&pts), g);
-    let anchor = p_sub(pivot, p_mul(e_w, 0.5 * s.l));
-    pocket = clip(&pocket, anchor, e_w);
+    let mut pocket = swing_pocket(
+        &outline,
+        Web {
+            pivot,
+            e_w,
+            l: s.l,
+            t: s.t,
+        },
+        g,
+        out_sign * lift_max,
+    );
     // Into place: stagger behind the grid, lift clear, turn and move.
     let mut outline = outline;
     let mut pivot_l = pivot;

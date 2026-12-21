@@ -1,0 +1,17 @@
+# Print-in-place 12-position click dial: a knob with 12 V notches turns in a base plate, held
+# captive by 45° chamfers in a matching V seat. A PETG arm on a flexure web, built in place with
+# its nose in a notch, clicks into each position 30° apart and holds the knob there both ways.
+#
+# Print: PETG, 0.2 mm layers, 0.4 mm nozzle, flat as modelled (z = 0 on the bed), no supports.
+# Knob, arm and base print in place as one piece; turn the knob firmly once to break it free.
+# The arm's web bends in XY, never across layers.
+# Hardware: none.
+units("mm")
+
+knob = detent(12, 14, 8, depth=1.5, chamfer=1) | add(cyl(12, 8, z0=8)) | add(box(2.4, 9, 1.6, z0=16, at=(0, 6.5, 0)))
+arm = detent_arm(knob, angle=90)
+base = box(50, 50, 8, z0=0) | sub(detent(12, 14, 8, depth=1.5, chamfer=1, side="seat")) | sub(detent_arm(knob, angle=90, side="pocket"))
+
+revolute(knob)
+click(arm, base, knob)
+drive(knob, range=(0, 90))
