@@ -80,12 +80,13 @@ pub const SPEC: &str = r#"PRINTED PARTS (print flat on the bed, z = 0 up; everyt
                                           and socket ring (lip `retain` inside the ball) for ball_joint(..., at=same at);
                                           the origin is the ball centre, 0.707 x d/2 above the bed. Checks the cone limit
                                           against `cone` (deg), the lip past the equator and the 45° overhangs
-  ujoint_cross(s, pin=0.18s, wall=, gap=0.3mm, material="petg", at=, rot=)
+  ujoint_cross(s, pin=0.36s, wall=0.22s, gap=0.3mm, material="petg", at=, rot=)
   ujoint_yoke(s, side="a"|"b", pin=, wall=, gap=, shaft=0, at=, rot=)
                                           print-in-place universal joint lying flat, shafts along X: an s-sized cross
                                           with four blind holes, two yokes whose pins (axes leaning ±45°) point into it;
-                                          side "a" reaches toward -X, "b" toward +X; give all three the same s, pin,
-                                          wall, gap and placement. shaft= adds a square shaft that long
+                                          side "a" reaches toward -X, "b" toward +X; pin = pin diameter (>= 2.4 mm),
+                                          wall = arm thickness (>= 2.4 mm); give all three the same s, pin, wall, gap
+                                          and placement (turn only about Z). shaft= adds a square shaft that long
   ujoint_joints(cross, a, b)              revolute joints for them: the cross turns in yoke a, yoke b on the cross
   click(follower, carrier, driver, name=)  the follower (pawl, snap hook, detent arm) bends on its flexure
                                           (declared from the part's data) only as far as the driver pushes it;
