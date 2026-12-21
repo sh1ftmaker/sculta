@@ -34,6 +34,7 @@ how to assemble it. Each one passes `check` and exports a 3MF.
 | Compliant and snap | `flexure_lever`, `blade_stage`, `pip_flex_stage`, `dovetail_slide`, `spiral_knob`, `pip_bistable_toggle`, `snap_buckle` |
 | Print-in-place joints | `pip_hinge`, `pip_ball_arm`, `pip_universal_joint` |
 | Hardware and kits | `oldham_drive`, `belt_idler`, `chain_drive`, `marble_lift` |
+| Friction | `screw_jack`, `drawer_slide`, `drivetrain` |
 
 ## A first mechanism
 
@@ -138,6 +139,15 @@ report as JSON.
   cantilever snaps (Bayer's formulas). `bistable` is a double-cosine snap-through switch (h/t ≥
   2.31). `flex_parallel` builds single or folded parallelogram stages. `ball_socket` and
   `ujoint_cross`/`ujoint_yoke` print ball joints and Cardan joints in place without supports.
+- **Friction.** `friction()` turns on quasi-static Coulomb friction: PLA on PLA unless the parts'
+  materials say otherwise, or `pair=`, `mu=`, `static=`, `lubricated=true`, `drag=`; `mu=`/`pin=`
+  per joint or coupling; `drive(at=)` for an off-centre push. `check` then gives each drive's
+  effort with and without friction, the effort to start from rest and at the top of the μ band,
+  efficiency, whether the load back-drives it when released, worm and screw efficiency both ways
+  with self-locking by the friction-angle test, what rubs most, and an error where it jams (a
+  slide pushed more than L/(2μ) off its centre line). Coefficients come from a sourced table with
+  ranges; no one has measured printed-on-printed sliding friction, so those values are estimates.
+  See `screw_jack`, `drawer_slide` and `drivetrain`.
 - **Standard hardware.** `bearing_seat`, `bushing`, `motor_mount`, `shaft`, `coupler` (clamp or a
   working Oldham), `crank_handle`, `sprocket`/`chain`, belt profiles `gt3`, `htd3m`, `htd5m`, `mxl`,
   `t2.5`, `t5`, and a marble kit (`marble_track`, `archimedes_screw`, `funnel`), with every
@@ -171,8 +181,9 @@ Run `sculta-mech spec` for every function and its defaults.
 
 ## Limits
 
-- Statics are quasi-static: no inertia and no friction in the solver (friction appears only as
-  factors in notes). Forces are constant world forces; only moving parts get mass.
+- Statics are quasi-static: no inertia; friction is Coulomb with a constant μ (no speed, heat,
+  wear or stick-slip), and dovetail wedging is not modelled. Forces are constant world forces;
+  only moving parts get mass.
 - Cam followers translate along a line through the cam axis and stay on the cam (no lift-off);
   slots carry the pin's centre point, without pin radius or side play.
 - `engage()` locks at whatever relative angle it meets: dog count and alignment are not modelled.
