@@ -38,12 +38,12 @@ pub const SPEC: &str = r#"LINKAGES (build printable links on stacked layers, the
                                           reports its extents, length and straightest stretch;
                                           export -o path.svg | path.csv writes it
   linkage_config(warn=40, error=20)       transmission-angle limits (degrees) for the four-bar checks
-  check also reports, for every loop of four parallel revolutes: Grashof class (crank-rocker, double-crank,
+  check also reports, for every independent loop of four parallel revolutes: Grashof class (crank-rocker, double-crank,
   double-rocker, triple-rocker, change point), transmission angle range (note below warn, ERROR below error),
   dead centres and toggles, the output's time ratio; and for sliders under a one-turn drive, the stroke and
   quick-return time ratio
 CLI (linkages)
-  sculta-mech export model.sculta -o path.svg [--samples 360]   traced paths, 1 unit = 1 mm (viewBox in mm)
+  sculta-mech export model.sculta -o path.svg [--samples 360]   traced paths drawn 1:1 (viewBox in mm), fixed pivots marked
   sculta-mech export model.sculta -o path.csv [--samples 360]   trace, step, drive, drive_value (degrees for
                                                                  a rotary drive), x, y, z
 "#;
