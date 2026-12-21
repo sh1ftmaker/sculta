@@ -1,13 +1,31 @@
-# Print-in-place dovetail slide with a zigzag return spring.
-# The carriage is printed around the rail with 0.3 mm clearance; the spring is printed between
-# a tab on the carriage and a post on the base, and is unioned with both for printing.
+# Print-in-place dovetail slide with a zigzag return spring: pull the carriage and the spring
+# brings it back.
+#
+# Print: PETG (the spring flexes), 0.2 mm layers, no supports, one piece as modelled. Rail,
+#   carriage and spring all start on the bed: the rail is cut off where the carriage's underside
+#   begins, so there is no horizontal gap under any part. The carriage clears the rail by 0.3 mm
+#   on every side (45° faces and a short bridge over the rail's top); the spring strip is
+#   0.8 mm (two extrusions) and bends in the XY plane.
+# Hardware: 2x M3 screws through the end blocks if you want to fix it down.
+# After printing: slide the carriage end to end a few times to free it.
 units("mm")
-rail = dovetail_rail(80)
-  | add(box(100, 24, 3, at=(6, 0, -1.5)))
-  | add(box(4, 16, 19, at=(52, 0, 6.5)))
-carriage = dovetail_carriage(20)
-  | add(box(4, 16, 6, at=(8, 0, 11)))
+rail_w = 10          # dovetail head width (neck 0.6w, height 0.6w)
+zb = 0.2*rail_w      # the carriage's underside sits this far above the rail's base line
+gap = 0.3            # print clearance (also the carriage's default)
+ys = 16.5            # spring centre line, beside the carriage
+coils = 11
+spring_w = 12
+spring_t = 0.8
+
+rail = dovetail_rail(80, w=rail_w, at=(0, 0, -zb))
+  | sub(box(100, 30, 10, at=(0, 0, -5)))
+  | add(box(17, 16, 3, z0=0, at=(47.5, 0, 0)))
+  | add(box(7, 16, 3, z0=0, at=(-42.5, 0, 0)))
+  | add(box(4, 17, 6, z0=0, at=(52, ys - 1, 0)))
+  | sub(cyl(1.6, 10, at=[(-43, 0, 0), (46, 0, 0)]))
+carriage = dovetail_carriage(20, w=rail_w, gap=gap, at=(0, 0, -zb))
+  | add(box(4, ys + 3 - 7, 4, z0=0, at=(8, (ys + 3 + 7)/2, 0)))
 
 slider(carriage, rail, axis="x", range=(-25, 15))
-zigzag_spring(carriage, rail, at_a=(10, 0, 11), at_b=(50, 0, 11), coils=8, width=12, t=0.6, h=4)
+zigzag_spring(carriage, rail, at_a=(10, ys, 2), at_b=(50, ys, 2), coils=coils, width=spring_w, t=spring_t, h=4)
 drive(carriage, range=(0, -10))
