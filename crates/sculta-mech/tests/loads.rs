@@ -514,3 +514,309 @@ drive(plate, range=(0, 130))
         "{lo}..{hi}"
     );
 }
+
+/// Pull of a rubber strip: G A (λ - 1/λ²), N with G in MPa and A in mm².
+fn strip_pull(ga: f64, x: f64) -> f64 {
+    ga * (x - 1.0 / (x * x))
+}
+
+#[test]
+fn a_weight_on_a_rubber_band_hangs_where_the_pull_equals_the_weight() {
+    // A 100 g block on a vertical slide hangs from a band; a post elsewhere is what turns.
+    let src = r#"
+units("mm")
+base = box(20, 20, 4, at=(0, 0, 100))
+post = box(6, 6, 20, at=(60, 0, 0))
+block = box(10, 10, 10, at=(0, 0, 0))
+revolute(post, at=(60, 0, 0), axis="z")
+slider(block, axis=(0, 0, -1), range=(-50, 300))
+rubber_band(base, block, at_a=(0, 0, 55), at_b=(0, 0, 5), BAND)
+gravity()
+mass(block, grams=100)
+drive(post, range=(0, 90))
+"#;
+    let w = 0.1 * 9.81;
+    let hang = |band: &str| {
+        let rep = check(&script(&src.replace("BAND", band)), Some(8));
+        assert_eq!(rep.issues, 0, "{}", rep.text());
+        let [lo, hi] = travel(&rep, "block");
+        assert!((hi - lo).abs() < 1e-3, "{band}: moves {lo}..{hi}");
+        let b = &rep.loads.as_ref().expect("loads").bands[0];
+        assert!((b.pull_end - w).abs() < 1e-3 * w, "{band}: {}", rep.text());
+        (lo, b.rest)
+    };
+    // A rate: 50 mm modelled, 40 mm at rest, so it drops to 40 + w / k.
+    let (x, _) = hang("rest=40, k=0.05");
+    assert!((x - (40.0 + w / 0.05 - 50.0)).abs() < 0.01, "{x}");
+    // A strip: solve G A (λ - 1/λ²) = w by bisection for the hanging length.
+    let (x, rest) = hang("rest=40, size=(2, 1)");
+    let ga = 0.36 * 2.0 * 1.0 * 2.0;
+    let (mut lo, mut hi) = (1.0, 5.0);
+    for _ in 0..80 {
+        let mid = 0.5 * (lo + hi);
+        if strip_pull(ga, mid) < w {
+            lo = mid;
+        } else {
+            hi = mid;
+        }
+    }
+    assert_eq!(rest, 40.0);
+    assert!((x - (40.0 * lo - 50.0)).abs() < 0.01, "{x} vs λ {lo}");
+}
+
+/// An arm turning about the origin, held to a fixed hook by a band from 30 mm along it. No
+/// gravity: the drive's torque is the band's pull times its lever arm.
+fn banded_arm(band: &str, range: &str) -> String {
+    format!(
+        r#"
+units("mm")
+base = box(20, 20, 4, at=(0, 0, 60))
+arm = box(60, 6, 6, at=(30, 0, 0))
+revolute(arm, at=(0, 0, 0), axis="y")
+rubber_band(base, arm, at_a=(0, 0, 40), at_b=(30, 0, 0), {band})
+drive(arm, range={range})
+"#
+    )
+}
+
+#[test]
+fn drive_effort_is_pull_times_lever_arm() {
+    // About +y a positive angle takes the arm's tip down, away from the hook.
+    let rate = |l: f64| 0.08 * (l - 35.0);
+    let strip = |l: f64| strip_pull(0.5 * 2.0 * 1.0 * 2.0, l / 35.0);
+    for (band, pull) in [
+        ("rest=35, k=0.08", &rate as &dyn Fn(f64) -> f64),
+        ("rest=35, size=(2, 1), shear=0.5", &strip),
+    ] {
+        let rep = check(&script(&banded_arm(band, "(0, 80)")), Some(40));
+        assert_eq!(rep.issues, 0, "{}", rep.text());
+        let loads = rep.loads.as_ref().expect("loads");
+        let d = &loads.drives[0];
+        assert!(d.curve.len() > 30);
+        let mut most: f64 = 0.0;
+        for p in &d.curve {
+            let a = p.x.to_radians();
+            let (bx, bz) = (30.0 * a.cos(), -30.0 * a.sin());
+            let l = (bx * bx + (40.0 - bz) * (40.0 - bz)).sqrt();
+            let want = pull(l) * 40.0 * bx / l;
+            most = most.max(want);
+            assert!(
+                (p.effort - want).abs() < 2e-3 * most,
+                "{band} at {}°: {} vs {want}",
+                p.x,
+                p.effort
+            );
+        }
+        assert!(d.hold_back.is_none(), "a band only resists opening");
+        // What the hand puts in is what the band stores.
+        let e = rep.effort.as_ref().expect("effort");
+        assert!((e.stored_end - loads.bands[0].stored_max).abs() < 1e-9);
+        assert!(rep.text().contains("bands store"), "{}", rep.text());
+    }
+}
+
+#[test]
+fn a_band_pulls_but_never_pushes() {
+    // Modelled 50 mm long and slack (rest 60): no effort until the arm has stretched it to 60.
+    let rep = check(
+        &script(&banded_arm("rest=60, k=0.2, name=\"loop\"", "(0, 80)")),
+        Some(80),
+    );
+    assert_eq!(rep.issues, 0, "{}", rep.text());
+    // l² = 30² + 40² + 2·30·40 sin θ = 60².
+    let taut = ((3600.0 - 2500.0) / 2400.0f64).asin().to_degrees();
+    let ev: Vec<_> = rep
+        .events
+        .iter()
+        .map(|e| (e.kind.as_str(), &e.at))
+        .collect();
+    assert_eq!(ev.len(), 1, "{}", rep.text());
+    assert_eq!(ev[0].0, "taut");
+    let at: f64 = ev[0].1["arm=".len()..]
+        .trim_end_matches('°')
+        .parse()
+        .expect("angle");
+    assert!((at - taut).abs() < 0.02, "{at} vs {taut}");
+    for p in &rep.loads.as_ref().expect("loads").drives[0].curve {
+        if p.x < taut - 1.0 {
+            assert!(
+                p.effort.abs() < 1e-9,
+                "slack band pushes at {}°: {}",
+                p.x,
+                p.effort
+            );
+        } else if p.x > taut + 1.0 {
+            assert!(p.effort > 0.0, "{}", p.x);
+        }
+    }
+    assert!(rep.text().contains("hangs slack in"), "{}", rep.text());
+
+    // Going the other way it slackens and the arm turns freely.
+    let rep = check(&script(&banded_arm("pull=2, k=0.2", "(0, -50)")), Some(60));
+    assert!(
+        rep.events.iter().any(|e| e.kind == "slack"),
+        "{}",
+        rep.text()
+    );
+    let b = &rep.loads.as_ref().expect("loads").bands[0];
+    assert!((b.pull_start - 2.0).abs() < 1e-9 && b.pull_end == 0.0);
+    assert!((b.rest - 40.0).abs() < 1e-9, "50 mm less 2 N / 0.2 N/mm");
+}
+
+#[test]
+fn a_band_is_the_same_in_centimetres() {
+    let mm = check(
+        &script(&banded_arm("rest=35, size=(2, 1)", "(0, 80)")),
+        Some(16),
+    );
+    let cm = check(
+        &script(
+            r#"
+units("cm")
+base = box(2, 2, 0.4, at=(0, 0, 6))
+arm = box(6, 0.6, 0.6, at=(3, 0, 0))
+revolute(arm, at=(0, 0, 0), axis="y")
+rubber_band(base, arm, at_a=(0, 0, 4), at_b=(3, 0, 0), rest=3.5, size=(0.2, 0.1))
+drive(arm, range=(0, 80))
+"#,
+        ),
+        Some(16),
+    );
+    let get = |r: &Report| {
+        let l = r.loads.as_ref().expect("loads");
+        (l.drives[0].end, l.bands[0].rest, l.bands[0].pull_end)
+    };
+    let (a, b) = (get(&mm), get(&cm));
+    assert!((a.0 - b.0).abs() < 1e-4 * a.0, "{a:?} vs {b:?}");
+    assert!(
+        (a.1 - b.1).abs() < 1e-9 && (a.2 - b.2).abs() < 1e-6,
+        "{a:?} vs {b:?}"
+    );
+}
+
+#[test]
+fn flip_switch_is_held_on_both_sides() {
+    let rep = check(&example("rubber_switch"), None);
+    assert_eq!(rep.issues, 0, "{}", rep.text());
+    let loads = rep.loads.as_ref().expect("loads");
+    let d = &loads.drives[0];
+    // The band crosses the pivot when the lever stands straight up.
+    assert_eq!(d.reverses.len(), 1, "{}", rep.text());
+    assert!((d.reverses[0] + 35.0).abs() < 0.01, "{}", d.reverses[0]);
+    // On either stop: pull times lever arm, h r sin 35° / l, with l² = h² + r² + 2 h r cos 35°.
+    let (h, r, a) = (24.0, 22.0, 35f64.to_radians());
+    let l = (h * h + r * r + 2.0 * h * r * a.cos()).sqrt();
+    let want = strip_pull(0.36 * 3.0 * 1.0 * 2.0, l / 25.0) * h * r * a.sin() / l;
+    let [push, at] = d.push.expect("push");
+    let [hold, to] = d.hold_back.expect("hold back");
+    assert!(
+        (push - want).abs() < 2e-3 * want && at.abs() < 1e-9,
+        "{push} vs {want}"
+    );
+    assert!(
+        (hold - want).abs() < 2e-3 * want && (to + 70.0).abs() < 1e-9,
+        "{hold} vs {want}"
+    );
+}
+
+#[test]
+fn an_arm_let_go_snaps_back_onto_its_stop() {
+    // A knob turns the arm to 40° and lets go of it; the band takes it back to 0°.
+    let s = script(
+        r#"
+units("mm")
+base = box(20, 20, 4, at=(0, 0, 60))
+arm = box(60, 6, 6, at=(30, 0, 0))
+knob = box(10, 6, 10, at=(0, 30, 0))
+revolute(arm, at=(0, 0, 0), axis="y", range=(0, 60))
+revolute(knob, at=(0, 30, 0), axis="y")
+engage(knob, arm, when=("knob", 0, 40), name="grip")
+rubber_band(base, arm, at_a=(0, 0, 40), at_b=(30, 0, 0), rest=35, size=(2, 1))
+drive(knob, range=(0, 44))
+"#,
+    );
+    let (run, rep) = s.check(Some(88)).expect("check");
+    assert_eq!(rep.issues, 0, "{}", rep.text());
+    let kinds: Vec<&str> = rep.events.iter().map(|e| e.kind.as_str()).collect();
+    assert_eq!(
+        kinds,
+        ["leave_stop", "disengaged", "stop"],
+        "{}",
+        rep.text()
+    );
+    assert!(rep.events[1].at.contains("knob=40°"), "{}", rep.text());
+    let [lo, hi] = travel(&rep, "arm");
+    assert!(lo.abs() < 1e-6 && (39.0..40.01).contains(&hi), "{lo}..{hi}");
+    let m = s.mech().expect("mechanism");
+    let v = m.joints[m.joint_for("arm").expect("arm")].var.expect("var");
+    let end = run.frames.last().expect("frames").q[v];
+    assert!(end.abs() < 1e-9, "the arm ends {end} rad away");
+}
+
+#[test]
+fn bands_are_drawn_but_not_printed() {
+    let s = example("rubber_switch");
+    let (glb, _) = s.animated_glb(Some(12), Some(1.0)).expect("glb");
+    let doc = sculta_mech::glb_anim::glb_json(&glb).expect("json");
+    let names: Vec<&str> = doc["nodes"]
+        .as_array()
+        .expect("nodes")
+        .iter()
+        .filter_map(|n| n["name"].as_str())
+        .collect();
+    assert!(names.contains(&"band_piece0") && names.contains(&"band_piece23"));
+    let (print, _) = s.print_scene().expect("print scene");
+    assert!(!print.part_names().iter().any(|n| n.contains("band")));
+
+    // The drawn pieces reach from hook to hook in every pose, without a gap.
+    let m = s.mech().expect("mechanism");
+    let run = s.run(20).expect("run");
+    let poses: Vec<_> = run.frames.iter().map(|f| m.transforms(&f.q)).collect();
+    let refs: Vec<&[_]> = poses.iter().map(|p| p.as_slice()).collect();
+    let band = &m.extras.bands[0];
+    let (meshes, moves) = band.pieces(m, &refs);
+    for (t, mv) in poses.iter().zip(&moves) {
+        let (a, b) = band.ends(t);
+        let d = sculta_mech::rigid::sub(b, a);
+        let l = d.len();
+        let mut spans: Vec<(f64, f64)> = meshes
+            .iter()
+            .zip(mv)
+            .map(|(mesh, r)| {
+                let x: Vec<f64> = mesh
+                    .verts
+                    .iter()
+                    .map(|p| sculta_mech::rigid::sub(r.apply(*p), a).dot(d) / l)
+                    .collect();
+                (
+                    x.iter().copied().fold(f64::INFINITY, f64::min),
+                    x.iter().copied().fold(f64::NEG_INFINITY, f64::max),
+                )
+            })
+            .collect();
+        spans.sort_by(|p, q| p.0.total_cmp(&q.0));
+        assert!(spans[0].0 <= 1e-6 && spans[0].0 > -1.5);
+        let last = spans[spans.len() - 1].1;
+        assert!(last >= l - 1e-6 && last < l + 1.5);
+        assert!(spans.windows(2).all(|w| w[1].0 <= w[0].1 + 1e-6), "gap");
+    }
+}
+
+#[test]
+fn rubber_band_mistakes_are_explained() {
+    for (band, says) in [
+        ("rest=35", "needs size="),
+        ("k=0.2", "needs rest="),
+        ("rest=35, pull=1, k=0.2", "not both"),
+        ("rest=35, k=0.2, size=(2, 1)", "not both"),
+        ("rest=35, k=0.2, strands=4", "go with size="),
+        ("rest=0, k=0.2", "rest must be > 0"),
+        ("pull=-1, k=0.2", "cannot push"),
+        ("pull=20, k=0.2", "stiffer band"),
+    ] {
+        let e = load(&banded_arm(band, "(0, 80)"), &[])
+            .err()
+            .unwrap_or_else(|| panic!("{band} should fail"));
+        assert!(e.contains(says), "{band}: {e}");
+    }
+}

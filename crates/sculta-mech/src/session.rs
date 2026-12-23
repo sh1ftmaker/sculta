@@ -235,7 +235,24 @@ impl Session {
             .zip(&sv)
             .map(|(f, s)| Self::pose_tracks(m, &els, &f.q, s))
             .collect();
+        // Rubber bands: rods that slide apart along the band, one track each.
+        let mut band_tracks: Vec<(String, Vec<Rigid>)> = Vec::new();
+        for band in &m.extras.bands {
+            let poses: Vec<&[Rigid]> = keys.iter().map(|k| k.0.as_slice()).collect();
+            let (meshes, moves) = band.pieces(m, &poses);
+            for (i, mesh) in meshes.iter().enumerate() {
+                let name = format!("{}_piece{i}", band.name);
+                scene
+                    .set_part(name.clone(), painted(mesh, RUBBER))
+                    .map_err(|e| e.to_string())?;
+                band_tracks.push((name, moves.iter().map(|mv| mv[i]).collect()));
+            }
+        }
         if !Self::periodic(m) {
+            for (_, mv) in &mut band_tracks {
+                let back: Vec<Rigid> = mv.iter().rev().skip(1).copied().collect();
+                mv.extend(back);
+            }
             let back: Vec<_> = keys.iter().rev().skip(1).cloned().collect();
             keys.extend(back);
         }
@@ -261,6 +278,14 @@ impl Session {
                         motions,
                     });
                 }
+            }
+        }
+        for (name, motions) in &band_tracks {
+            if motions.iter().any(|x| !x.is_identity(1e-12)) {
+                tracks.push(Track {
+                    node: name,
+                    motions: motions.clone(),
+                });
             }
         }
         let glb = scene
@@ -401,6 +426,9 @@ impl Session {
             }
             for s in &statics {
                 acc.append_mesh(s);
+            }
+            for band in &m.extras.bands {
+                acc.append_mesh(&painted(&band.mesh(m, &t), RUBBER));
             }
             acc
         };
@@ -557,6 +585,7 @@ const FILAMENT: [[f32; 3]; 8] = [
 ];
 const STEEL: [f32; 3] = [0.62, 0.64, 0.68];
 const BELT: [f32; 3] = [0.20, 0.20, 0.22];
+const RUBBER: [f32; 3] = [0.90, 0.58, 0.22];
 const FRAME: [f32; 3] = [0.80, 0.80, 0.78];
 
 /// Whether two placements match (rotation entries within 1e-6, translation within 1e-6 of the

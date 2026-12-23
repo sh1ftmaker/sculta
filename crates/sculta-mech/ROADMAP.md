@@ -30,7 +30,8 @@
   - *Linkages:* `fourbar` and `linkage` presets (Chebyshev, Hoeken, Watt, Peaucellier–Lipkin,
     Jansen, Klann, pantograph), Grashof class, transmission angle, dead centres, time ratios,
     `trace` with SVG/CSV export; Scotch yoke, crank-slider and Whitworth examples.
-  - *Loads and contact:* gravity with printed-fill masses, forces and torques in the statics,
+  - *Loads and contact:* gravity with printed-fill masses, forces, torques and tension-only rubber
+    bands (natural-rubber strip law or a measured rate) in the statics,
     drive effort along the path, pin-in-slot contact, `engage` windows (dog clutch),
     `advantage`, an event timeline located by bisection.
   - *Print-in-place parts:* ratchet wheel and pawl with `click`, snap hooks, detents, bistable
@@ -52,7 +53,7 @@
 - **Examples:** four-bar crank-rocker, planetary gearbox, gear → belt → rack drivetrain, compliant
   lever, print-in-place hinge, right-angle bevel drive, bevel differential, worm and lead-screw
   lift, dovetail slide with a return spring, blade-flexure stage, spiral-sprung knob, Cardan
-  joint, cam and roller follower, Geneva drive, ratchet.
+  joint, cam and roller follower, Geneva drive, ratchet, rubber-band flip switch.
 
 ## Roadmap: more mechanisms
 

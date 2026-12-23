@@ -1,6 +1,7 @@
 //! What a script declares about loads, contacts and engagement windows, and the same resolved
 //! against the mechanism's bodies, joints and solver variables.
 
+use crate::loads::band::{Band, BandDecl, BandSet};
 use crate::loads::contact::SlotPath;
 use crate::mechanism::Mechanism;
 use crate::rigid::{add, mul, sub};
@@ -109,6 +110,7 @@ pub struct LoadDecls {
     pub masses: Vec<MassDecl>,
     pub forces: Vec<ForceDecl>,
     pub torques: Vec<TorqueDecl>,
+    pub bands: Vec<BandDecl>,
     pub slots: Vec<SlotDecl>,
     pub engages: Vec<EngageDecl>,
     pub advantages: Vec<AdvantageDecl>,
@@ -204,6 +206,7 @@ pub struct Extras {
     pub masses: Vec<BodyMass>,
     pub forces: Vec<Force>,
     pub torques: Vec<Torque>,
+    pub bands: Vec<Band>,
     pub slots: Vec<Slot>,
     pub engages: Vec<Engage>,
     pub advantages: Vec<Advantage>,
@@ -214,9 +217,12 @@ pub struct Extras {
 }
 
 impl Extras {
-    /// Whether gravity, forces or torques add to the potential.
+    /// Whether gravity, forces, torques or rubber bands add to the potential.
     pub fn has_potential(&self) -> bool {
-        self.gravity.is_some() || !self.forces.is_empty() || !self.torques.is_empty()
+        self.gravity.is_some()
+            || !self.forces.is_empty()
+            || !self.torques.is_empty()
+            || !self.bands.is_empty()
     }
 
     /// Angle refs of this module's entries in the modelled pose.
@@ -436,6 +442,43 @@ pub fn attach(m: &mut Mechanism, d: &LoadDecls) -> Result<(), String> {
             var,
             value: td.value,
             angular: j.kind.is_angular(),
+        });
+    }
+    for bd in &d.bands {
+        let end = |part: &Option<String>| -> Result<Option<usize>, String> {
+            part.as_ref()
+                .map(|p| {
+                    body_of(m, p).ok_or_else(|| {
+                        format!(
+                            "line {}: rubber_band: '{p}' is not a part in the final scene",
+                            bd.line
+                        )
+                    })
+                })
+                .transpose()
+        };
+        let (a, b) = (end(&bd.a)?, end(&bd.b)?);
+        if ![a, b].into_iter().flatten().any(|b| moving[b]) {
+            warnings.push(format!(
+                "rubber band '{}' joins two parts that do not move: it changes nothing",
+                bd.name
+            ));
+        }
+        let rest = match bd.set {
+            BandSet::Rest(r) => r * mm,
+            BandSet::Pull(p) => bd
+                .law
+                .rest_for(sub(bd.at_b, bd.at_a).len() * mm, p)
+                .map_err(|e| format!("line {}: rubber_band '{}': {e}", bd.line, bd.name))?,
+        };
+        x.bands.push(Band {
+            name: bd.name.clone(),
+            a,
+            b,
+            pa: bd.at_a,
+            pb: bd.at_b,
+            law: bd.law,
+            rest,
         });
     }
     for sd in &d.slots {

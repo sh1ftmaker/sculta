@@ -32,6 +32,7 @@ fn frictionless_multipliers_match_the_drive_effort() {
         "cam_lifter",
         "dog_winch",
         "dovetail_slide",
+        "rubber_switch",
         "spiral_knob",
         "toggle_clamp",
     ] {

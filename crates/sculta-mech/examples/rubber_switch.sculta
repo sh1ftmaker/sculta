@@ -1,0 +1,34 @@
+# Flip switch: one rubber band holds the lever firmly on either side. The band runs from a peg on
+# the base, over the pivot, to a peg on the lever. It is longest when the lever stands straight up,
+# so it pulls the lever away from the middle, onto whichever stop is nearer. check reports the push
+# needed to flip it, and the effort changing sign where the lever passes the middle at 35°.
+#
+# Print: PLA or PETG, 0.2 mm layers, 0.4 mm nozzle, both parts flat as modelled, no supports.
+# Hardware: 1x M3x12 screw from under the base, threading into the lever; 1x rubber band 3 x 1 mm,
+# about 25 mm laid flat, looped over the two pegs.
+# To use your own band: lay it flat and measure it (rest=); size= is one strand's width and
+# thickness. Better, hang a known weight on it and give k= (N per mm of stretch).
+units("mm")
+throw = 35      # degrees the lever leans to each side
+r_peg = 22      # pivot to the lever's peg
+h_peg = 24      # pivot to the base's peg, on the other side
+gap = 0.4
+band_z = 10     # the band clears the lever, which is 5 mm thick
+
+s = sin(rad(throw))
+c = cos(rad(throw))
+# Stop posts beside the lever, 38 mm out, when it leans right over.
+sx = 38 * s + (5 + gap + 3) * c
+sy = 38 * c - (5 + gap + 3) * s
+
+base = box(76, 72, 4, at=(0, 2, -2 - gap))
+  | cut(cyl(1.7, 20, at=(0, 0, 0)))
+  | add(cyl(3, 7 + gap, at=(-sx, sy, 3.5 - 0.5 * gap)))
+  | add(cyl(3, 7 + gap, at=(sx, sy, 3.5 - 0.5 * gap)))
+  | add(cyl(1.5, 12 + gap, at=(0, -h_peg, 6 - 0.5 * gap)))
+lever = link(50, w=10, t=5, hole=2.6, holes=[0], rot=(0, 0, 90 + throw), at=(0, 0, 2.5))
+  | add(cyl(1.5, 8, at=(-r_peg * s, r_peg * c, 8)))
+
+revolute(lever, base, at=(0, 0, 0), axis="z", range=(-2 * throw, 0))
+rubber_band(base, lever, at_a=(0, -h_peg, band_z), at_b=(-r_peg * s, r_peg * c, band_z), rest=25, size=(3, 1), name="band")
+drive(lever, range=(0, -2 * throw))

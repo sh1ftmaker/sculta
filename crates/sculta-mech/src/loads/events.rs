@@ -15,9 +15,9 @@ pub struct Event {
     pub at: String,
     /// "engage", "hold", "stop", "leave_stop", "slot_end" (runs off: an error), "slot_back",
     /// "slot_stop" (comes to rest on an end), "slot_leave", "index", "lock", "rise",
-    /// "fall", "dwell", "engaged", "disengaged", "dead_centre".
+    /// "fall", "dwell", "engaged", "disengaged", "dead_centre", "taut", "slack".
     pub kind: String,
-    /// Coupling, joint, slot or advantage name.
+    /// Coupling, joint, slot, advantage or rubber band name.
     pub subject: String,
     pub text: String,
     /// Counts as a problem (a pin running off its slot).
@@ -73,6 +73,10 @@ enum Watch {
     Engage {
         k: usize,
     },
+    /// A rubber band pulling (1) or hanging slack (0).
+    Band {
+        k: usize,
+    },
     /// Sign of d(output)/d(input) of an `advantage` pair.
     Dead {
         k: usize,
@@ -112,6 +116,9 @@ fn watches(m: &Mechanism) -> Vec<Watch> {
     }
     for k in 0..m.extras.engages.len() {
         out.push(Watch::Engage { k });
+    }
+    for k in 0..m.extras.bands.len() {
+        out.push(Watch::Band { k });
     }
     for k in 0..m.extras.advantages.len() {
         out.push(Watch::Dead { k });
@@ -233,6 +240,10 @@ fn state(m: &Mechanism, w: &Watch, q: &[f64], refs: &AngleRefs, s: f64) -> i8 {
         Watch::Engage { k } => {
             let st = refs.get(m.extras.ref_base + k).copied().unwrap_or([0.0; 3]);
             i8::from(st[0] > 0.5)
+        }
+        Watch::Band { k } => {
+            let b = &m.extras.bands[*k];
+            i8::from(b.length(m, &m.transforms(q)) > b.rest * (1.0 + 1e-9))
         }
         Watch::Dead { k } => {
             let a = &m.extras.advantages[*k];
@@ -391,6 +402,20 @@ fn describe(m: &Mechanism, w: &Watch, from: i8, to: i8) -> (String, String, Stri
                     false,
                 )
             }
+        }
+        Watch::Band { k } => {
+            let b = &m.extras.bands[*k];
+            let (kind, what) = if to > 0 {
+                ("taut", "starts to pull")
+            } else {
+                ("slack", "goes slack")
+            };
+            (
+                kind.into(),
+                b.name.clone(),
+                format!("rubber band {} {what}", b.name),
+                false,
+            )
         }
         Watch::Dead { k } => {
             let a = &m.extras.advantages[*k];

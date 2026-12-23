@@ -1,6 +1,7 @@
 //! What `check` says about loads, slots, engagement windows, mechanical advantage and events.
 
 use crate::analysis::Effort;
+use crate::loads::band;
 use crate::loads::events::{self, drive_label, Event};
 use crate::loads::statics::{effort_curve, EffortPoint};
 use crate::mechanism::{Mechanism, Run};
@@ -13,6 +14,25 @@ pub struct MassReport {
     pub grams: f64,
     /// "pla, 46% solid", "steel" or "given".
     pub how: String,
+}
+
+/// A rubber band over the run: lengths in mm, pulls in N.
+#[derive(Debug, Clone, Serialize)]
+pub struct BandReport {
+    pub name: String,
+    /// "2 strands 3 x 1 mm, G 0.36 MPa" or "0.3 N/mm".
+    pub law: String,
+    pub rest: f64,
+    pub length: [f64; 2],
+    pub pull_start: f64,
+    pub pull_end: f64,
+    pub pull_max: f64,
+    /// Largest stretch, length over rest length.
+    pub stretch_max: f64,
+    /// Largest energy stored, N·mm.
+    pub stored_max: f64,
+    /// Poses of the run where it hangs slack, and all poses.
+    pub slack: [usize; 2],
 }
 
 /// The effort one drive needs against gravity, forces, torques and stored energy.
@@ -68,6 +88,7 @@ pub struct LoadsReport {
     pub gravity: Option<[f64; 4]>,
     pub masses: Vec<MassReport>,
     pub forces: Vec<String>,
+    pub bands: Vec<BandReport>,
     pub drives: Vec<DriveLoad>,
     pub slots: Vec<SlotReport>,
     pub engages: Vec<String>,
@@ -128,6 +149,7 @@ pub(crate) fn load_scale(m: &Mechanism) -> f64 {
     if let Some(g) = &x.gravity {
         f += x.masses.iter().map(|b| b.kg * g.g).sum::<f64>();
     }
+    f += x.bands.iter().map(|b| b.pull_scale(m)).sum::<f64>();
     f * m.length_scale * m.unit_mm + x.torques.iter().map(|t| t.value.abs()).sum::<f64>()
 }
 
@@ -141,6 +163,7 @@ pub fn analyse(m: &Mechanism, run: &Run) -> Analysis {
     let any = x.gravity.is_some()
         || !x.forces.is_empty()
         || !x.torques.is_empty()
+        || !x.bands.is_empty()
         || !x.slots.is_empty()
         || !x.engages.is_empty()
         || !x.advantages.is_empty();
@@ -210,6 +233,82 @@ pub fn analyse(m: &Mechanism, run: &Run) -> Analysis {
         forces.push(s.clone());
         lines.push(s);
     }
+
+    // Rubber bands.
+    let mut bands = Vec::new();
+    for b in &x.bands {
+        let len: Vec<f64> = run
+            .frames
+            .iter()
+            .map(|f| b.length(m, &m.transforms(&f.q)))
+            .collect();
+        let (Some(&first), Some(&last)) = (len.first(), len.last()) else {
+            continue;
+        };
+        let lo = len.iter().copied().fold(f64::INFINITY, f64::min);
+        let hi = len.iter().copied().fold(0.0, f64::max);
+        let pull = |l: f64| b.law.pull(l, b.rest);
+        let slack = len.iter().filter(|&&l| pull(l) == 0.0).count();
+        let who = |b: Option<usize>| b.map_or("ground", |b| m.bodies[b].name.as_str());
+        let mut s = format!(
+            "rubber band {} ({} to {}; {}, rest {} mm): {}..{} mm long, stretched up to {}x; pulls {} N at the start, {} N at the end",
+            b.name,
+            who(b.a),
+            who(b.b),
+            b.law.describe(),
+            fmt(b.rest),
+            sig(lo),
+            sig(hi),
+            sig(hi / b.rest),
+            sig(pull(first)),
+            sig(pull(last))
+        );
+        if pull(hi) > 1.001 * pull(first).max(pull(last)) {
+            s.push_str(&format!(" (peak {} N)", sig(pull(hi))));
+        }
+        lines.push(s);
+        if slack == len.len() {
+            lines.push(
+                "  note: it hangs slack the whole way and does nothing: use a shorter band (rest=)"
+                    .into(),
+            );
+        } else if slack > 0 {
+            lines.push(format!(
+                "  note: it hangs slack in {slack} of {} poses",
+                len.len()
+            ));
+        }
+        if matches!(b.law, band::BandLaw::Rubber { .. }) && hi / b.rest > band::STRETCH_NOTE {
+            lines.push(format!(
+                "  note: past about {}x real rubber stiffens and pulls harder than this law says; measure it and give k=, or use a longer band",
+                fmt(band::STRETCH_NOTE)
+            ));
+        }
+        bands.push(BandReport {
+            name: b.name.clone(),
+            law: b.law.describe(),
+            rest: b.rest,
+            length: [lo, hi],
+            pull_start: pull(first),
+            pull_end: pull(last),
+            pull_max: pull(hi),
+            stretch_max: hi / b.rest,
+            stored_max: b.law.energy(hi, b.rest),
+            slack: [slack, len.len()],
+        });
+    }
+    // Energy in the springs, flexures and bands at every pose of the run.
+    let stored: Vec<f64> = run
+        .frames
+        .iter()
+        .zip(&run.refs)
+        .map(|(f, r)| m.energy(&f.q, r) + band::stored(m, &m.transforms(&f.q)))
+        .collect();
+    let springs = match (m.has_energy(), !x.bands.is_empty()) {
+        (true, true) => "springs and bands store",
+        (false, true) => "bands store",
+        _ => "springs store",
+    };
 
     // Drive effort under the loads.
     let mut drives = Vec::new();
@@ -295,23 +394,17 @@ pub fn analyse(m: &Mechanism, run: &Run) -> Analysis {
                     sig(-e_end)
                 )
             };
-            let stored = if m.has_energy() {
-                let e: Vec<f64> = run
-                    .frames
-                    .iter()
-                    .zip(&run.refs)
-                    .map(|(f, r)| m.energy(&f.q, r))
-                    .collect();
+            let kept = if m.has_energy() || !x.bands.is_empty() {
                 format!(
-                    "; springs store {} N·mm at the end (peak {})",
-                    sig(e.last().copied().unwrap_or(0.0)),
-                    sig(e.iter().copied().fold(0.0, f64::max))
+                    "; {springs} {} N·mm at the end (peak {})",
+                    sig(stored.last().copied().unwrap_or(0.0)),
+                    sig(stored.iter().copied().fold(0.0, f64::max))
                 )
             } else {
                 String::new()
             };
             lines.push(format!(
-                "effort on {} (gravity, loads and springs): {}; {end}{stored}",
+                "effort on {} (gravity, loads and springs): {}; {end}{kept}",
                 j.name,
                 parts.join("; ")
             ));
@@ -321,12 +414,6 @@ pub fn analyse(m: &Mechanism, run: &Run) -> Analysis {
                     .max_by(|a, b| a.effort.abs().total_cmp(&b.effort.abs()))
                     .copied()
                     .unwrap_or(last);
-                let stored: Vec<f64> = run
-                    .frames
-                    .iter()
-                    .zip(&run.refs)
-                    .map(|(f, r)| m.energy(&f.q, r))
-                    .collect();
                 effort = Some(Effort {
                     drive: j.name.clone(),
                     unit: unit.into(),
@@ -669,6 +756,7 @@ pub fn analyse(m: &Mechanism, run: &Run) -> Analysis {
             gravity: x.gravity.map(|g| [g.g, g.dir.x, g.dir.y, g.dir.z]),
             masses,
             forces,
+            bands,
             drives,
             slots,
             engages,

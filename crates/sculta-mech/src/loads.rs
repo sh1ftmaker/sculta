@@ -1,7 +1,7 @@
 //! Loads, contacts and events: gravity and applied loads, pin-in-slot contact, engagement windows, event timelines.
 //!
-//! - `gravity`, `mass`, `force` and `torque` add a potential (N·mm) that the solver minimises with
-//!   the springs and flexures, so undriven motion settles under the loads; the drive effort is
+//! - `gravity`, `mass`, `force`, `torque` and `rubber_band` add a potential (N·mm) that the solver
+//!   minimises with the springs and flexures, so undriven motion settles under the loads; the drive effort is
 //!   the derivative of the total along the path.
 //! - `slot` puts a pin on one part in a straight, polyline or arc slot of another, with the pin's
 //!   place along the slot as an extra solver unknown; `slot_cut` builds the matching cutter.
@@ -10,6 +10,7 @@
 //! - Events (one-way couplings engaging and holding, hard stops, slot ends, Geneva and cam
 //!   phases, engagement, dead centres) are found along the run and located by bisection.
 
+pub mod band;
 pub mod contact;
 pub mod events;
 pub mod model;
@@ -20,6 +21,7 @@ pub use model::{attach, Extras, LoadDecls};
 
 use crate::decl;
 use crate::ext::{allow, axis_of, num, opt_num, pair, ref_name, string, vec3, Area};
+use band::{BandDecl, BandLaw, BandSet};
 use model::{
     AdvantageDecl, EngageDecl, ForceDecl, GravityDecl, MassDecl, PathDecl, SlotDecl, TorqueDecl,
 };
@@ -34,6 +36,7 @@ pub const NAMES: &[&str] = &[
     "mass",
     "force",
     "torque",
+    "rubber_band",
     "slot",
     "slot_cut",
     "engage",
@@ -51,6 +54,12 @@ pub const SPEC: &str = r#"LOADS AND CONTACT (forces in N, torques in N·mm, mass
                                           material="steel" (solid); com= moves the centre of mass
   force(part, (fx,fy,fz), at=(x,y,z), name=)   constant world force on a part (at=: its centre of mass)
   torque(joint, value, name=)             torque on a joint (N·mm; N along a slider)
+  rubber_band(a, b, at_a=(x,y,z), at_b=(x,y,z), rest=|pull=, size=(w,t)|k=, strands=2, shear=0.36, name=)
+                                          pulls at_a on a toward at_b on b (a part or "ground"); only pulls, slack
+                                          when shorter than rest= (a loop's flat length); or pull= N in the modelled
+                                          pose. size= is one strand's unstretched width x thickness (rubber, shear=
+                                          MPa); k= N/mm is a measured rate for the whole band. check reports length,
+                                          stretch, pull and where it goes slack; drawn in renders, never printed
       undriven joints settle under the loads; check reports the drive effort along the path (push / hold
       back, peak and where) and the holding force at the end
   slot(pin, slotted, at=(x,y,z), path=[p0, p1, ...], axis="z", name=)   the point at= on `pin` rides the
@@ -199,6 +208,99 @@ fn run(scene: &mut Scene, name: &str, args: &ExtArgs) -> Result<ExtVal, String> 
                     line: args.line,
                 })
             });
+            Ok(ExtVal::Str(n))
+        }
+        "rubber_band" => {
+            allow(
+                args,
+                &[
+                    "a", "b", "at_a", "at_b", "rest", "pull", "k", "size", "strands", "shear",
+                    "name",
+                ],
+                false,
+            )?;
+            if args.get(0, &["a"]).is_none() || args.get(1, &["b"]).is_none() {
+                return Err("rubber_band needs two parts: rubber_band(a, b, at_a=, at_b=, ...); \"ground\" is the fixed world".into());
+            }
+            let a = ref_name(scene, args, 0, &["a"], true)?;
+            let b = ref_name(scene, args, 1, &["b"], true)?;
+            if a == b {
+                return Err("rubber_band: a and b must be different parts".into());
+            }
+            let point = |k: &str| -> Result<Vec3, String> {
+                vec3(args.get(99, &[k]).ok_or_else(|| {
+                    format!(
+                        "rubber_band needs {k}=(x, y, z): where it hooks on, in the modelled pose"
+                    )
+                })?)
+            };
+            let (at_a, at_b) = (point("at_a")?, point("at_b")?);
+            if crate::rigid::sub(at_a, at_b).len() * mm < 1e-6 {
+                return Err("rubber_band: at_a and at_b are the same point".into());
+            }
+            let positive = |k: &str| -> Result<Option<f64>, String> {
+                match opt_num(args, &[k])? {
+                    Some(v) if !(v > 0.0 && v.is_finite()) => Err(format!("{k} must be > 0")),
+                    v => Ok(v),
+                }
+            };
+            let law = match (positive("k")?, args.get(99, &["size"])) {
+                (Some(k), None) => {
+                    if args.get(99, &["strands"]).is_some() || args.get(99, &["shear"]).is_some() {
+                        return Err("strands= and shear= go with size=; k= is the whole band's rate".into());
+                    }
+                    BandLaw::Linear { k }
+                }
+                (None, Some(s)) => {
+                    let (w, t) = pair(s)?;
+                    if !(w > 0.0 && t > 0.0) {
+                        return Err("size=(w, t) must be > 0: one strand's width and thickness, unstretched".into());
+                    }
+                    BandLaw::Rubber {
+                        w: w * mm,
+                        t: t * mm,
+                        strands: positive("strands")?.unwrap_or(2.0),
+                        shear: positive("shear")?.unwrap_or(band::SHEAR_MPA),
+                    }
+                }
+                (Some(_), Some(_)) => return Err("give size= or k=, not both".into()),
+                (None, None) => {
+                    return Err("rubber_band needs size=(width, thickness) of one strand, or k= (N/mm) measured by hanging a weight on it".into())
+                }
+            };
+            let set = match (positive("rest")?, opt_num(args, &["pull"])?) {
+                (Some(r), None) => BandSet::Rest(r),
+                (None, Some(p)) if p >= 0.0 && p.is_finite() => BandSet::Pull(p),
+                (None, Some(_)) => return Err("pull must be >= 0 (a band cannot push)".into()),
+                (Some(_), Some(_)) => return Err("give rest= or pull=, not both".into()),
+                (None, None) => {
+                    return Err("rubber_band needs rest= (its unstretched length) or pull= (N in the modelled pose)".into())
+                }
+            };
+            let n = string(args, 99, &["name"])?.unwrap_or_else(|| {
+                format!(
+                    "band_{}",
+                    b.clone().or_else(|| a.clone()).unwrap_or_default()
+                )
+            });
+            decl::with(|d| {
+                if d.loads.bands.iter().any(|x| x.name == n) {
+                    return Err(format!(
+                        "a rubber band named '{n}' already exists (give this one name=\"...\")"
+                    ));
+                }
+                d.loads.bands.push(BandDecl {
+                    name: n.clone(),
+                    a,
+                    b,
+                    at_a,
+                    at_b,
+                    law,
+                    set,
+                    line: args.line,
+                });
+                Ok(())
+            })?;
             Ok(ExtVal::Str(n))
         }
         "slot" => {

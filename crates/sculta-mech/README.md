@@ -128,7 +128,10 @@ report as JSON.
   and time ratio; sliders get stroke and quick-return ratio. `trace(part, point=)` records any
   point's path.
 - **Loads and contact.** `gravity()` weighs moving parts from volume, material density and printed
-  fill (`mass()` overrides); `force()` and `torque()` add loads. Undriven joints settle where springs
+  fill (`mass()` overrides); `force()` and `torque()` add loads. `rubber_band()` pulls two points
+  together and hangs slack when shorter than its rest length: give the strip's size (a natural-rubber
+  law) or a measured N/mm, and `check` reports its length, stretch and pull and where it goes slack
+  (see `rubber_switch`). Undriven joints settle where springs
   and loads balance, and `check` reports what the drive must push, hold back and hold at the end.
   `slot()` lets a pin ride a straight, polyline or arc slot (`slot_cut()` makes it); running off the
   end is an error. `engage()` is a dog clutch; `advantage()` reports mechanical advantage (a toggle
@@ -184,6 +187,10 @@ Run `sculta-mech spec` for every function and its defaults.
 - Statics are quasi-static: no inertia; friction is Coulomb with a constant μ (no speed, heat,
   wear or stick-slip), and dovetail wedging is not modelled. Forces are constant world forces;
   only moving parts get mass.
+- Rubber bands run straight between their two points (no wrapping round parts, no friction on the
+  hooks) and give back all the energy put in: real rubber loses some, creeps, ages, and stiffens
+  past about 3x its rest length. The default stiffness is a typical figure for natural rubber; hang a
+  weight on your band and use `k=` when the force matters.
 - Cam followers translate along a line through the cam axis and stay on the cam (no lift-off);
   slots carry the pin's centre point, without pin radius or side play.
 - `engage()` locks at whatever relative angle it meets: dog count and alignment are not modelled.

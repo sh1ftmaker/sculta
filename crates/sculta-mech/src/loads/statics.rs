@@ -1,16 +1,17 @@
-//! Quasi-static loads: gravity, forces and torques as a potential, settling of the undriven
+//! Quasi-static loads: gravity, forces, torques and rubber bands as a potential, settling of the undriven
 //! motion under it, and the drive effort along the path.
 //!
 //! Everything is energy in N·mm, consistent with the springs and flexures (½ k δ² with k in N/mm
 //! and δ in mm): gravity is `m g h` with m in kg, g in m/s² and h in mm; a force F (N) whose point
 //! moves by Δx (mm) has potential `-F·Δx`; a torque τ (N·mm) on a joint turned by θ (rad) has
-//! `-τ θ`. The potential is zero in the modelled pose.
+//! `-τ θ`; a rubber band has the energy it stores, less what it stores as modelled. The potential
+//! is zero in the modelled pose.
 
 use crate::loads::contact;
 use crate::mechanism::{solve_linear, AngleRefs, Mechanism, Run};
 use crate::rigid::sub;
 
-/// Potential of gravity, forces and torques (N·mm), zero in the modelled pose.
+/// Potential of gravity, forces, torques and rubber bands (N·mm), zero in the modelled pose.
 pub fn potential(m: &Mechanism, q: &[f64]) -> f64 {
     if !m.extras.has_potential() {
         return 0.0;
@@ -40,6 +41,9 @@ pub fn potential_with(m: &Mechanism, q: &[f64], t: &[crate::rigid::Rigid]) -> f6
     for tq in &x.torques {
         let v = q[tq.var];
         w -= tq.value * if tq.angular { v } else { v * mm };
+    }
+    for b in &x.bands {
+        w += b.energy(m, t) - b.energy_modelled(m);
     }
     w
 }
